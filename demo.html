@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Démo – Avatar assistant</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0f14;
+         font-family: system-ui, sans-serif; color: #e8eef5;
+         --primary-text-color: #e8eef5; --secondary-text-color: #93a1b0;
+         --card-background-color: #141b24; --secondary-background-color: #1d2733; --divider-color: #2c3a49; }
+  main { width: min(420px, 94vw); }
+  ha-card { display: block; border-radius: 16px; background: var(--card-background-color); }
+  p { font-size: .85em; color: #93a1b0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <avatar-assistant-card id="card"></avatar-assistant-card>
+  <p>Démo sans Home Assistant : les réponses sont simulées.<br>Écrivez « allume le salon » ou touchez l'avatar.</p>
+</main>
+<script src="avatar-assistant-card.js"></script>
+<script>
+// Fabrique une "voix" synthétique (WAV) pour tester la synchronisation des lèvres.
+function fakeVoice(seconds = 2.6) {
+  const rate = 22050, n = Math.floor(rate * seconds);
+  const data = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const syll = Math.max(0, Math.sin(2 * Math.PI * 4.3 * t)) ** 1.5;      // syllabes
+    const vowel = 0.5 + 0.5 * Math.sin(2 * Math.PI * 0.9 * t);             // "o" -> "i"
+    const f0 = 150 + 20 * Math.sin(2 * Math.PI * 1.3 * t);
+    let v = 0;
+    for (let h = 1; h < 18; h++) {
+      const f = f0 * h;
+      const formant = Math.exp(-(((f - (500 + 1800 * vowel)) / 450) ** 2)) + 0.6 * Math.exp(-(((f - 2600) / 600) ** 2));
+      v += Math.sin(2 * Math.PI * f * t) * formant / h ** 0.3;
+    }
+    data[i] = Math.max(-1, Math.min(1, v * syll * 0.18)) * 32767;
+  }
+  const buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, "data"); dv.setUint32(40, n * 2, true);
+  new Int16Array(buf, 44).set(data);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+const replies = [
+  [/salon|lumi/i, "C'est fait, j'ai allumé la lumière du salon.", { success: [{ name: "Lampe colonne", id: "light.lampe_colone" }], failed: [] }, "action_done"],
+  [/volet|rideau/i, "Je ferme les volets du rez-de-chaussée.", { success: [{ name: "Baie vitrée" }, { name: "Cuisine" }], failed: [] }, "action_done"],
+  [/temp|chaud|froid/i, "Il fait 20,5 degrés dans le salon. Voulez-vous que j'allume la clim ?", {}, "query_answer", true],
+  [/.*/, "Bonjour ! Je suis votre assistant. Demandez-moi d'allumer une lumière ou de fermer les volets.", {}, "query_answer"],
+];
+
+const fakeHass = {
+  callService: async (d, s, data) => console.log("callService", d, s, data),
+  connection: {
+    socket: { readyState: 1, send: (b) => { fakeHass._bytes = (fakeHass._bytes || 0) + b.length; } },
+    async subscribeMessage(cb, msg) {
+      const timers = [];
+      const at = (ms, type, data = {}) => timers.push(setTimeout(() => cb({ type, data }), ms));
+      let t = 0;
+      at(t += 50, "run-start", { runner_data: msg.start_stage === "stt" ? { stt_binary_handler_id: 1 } : {} });
+      let text = msg.input?.text;
+      if (msg.start_stage === "stt") {
+        text = "Quelle température fait-il ?";
+        at(t += 300, "stt-start"); at(t += 200, "stt-vad-start");
+        at(t += 2200, "stt-vad-end"); at(t += 300, "stt-end", { stt_output: { text } });
+      }
+      const [, speech, data, type, cont] = replies.find(([re]) => re.test(text));
+      at(t += 100, "intent-start");
+      at(t += 1400, "intent-end", { intent_output: { conversation_id: "demo", continue_conversation: !!cont && false,
+        response: { response_type: type, data, speech: { plain: { speech } } } } });
+      at(t += 100, "tts-start");
+      at(t += 200, "tts-end", { tts_output: { url: fakeVoice(1.2 + speech.length / 22), mime_type: "audio/wav" } });
+      at(t += 50, "run-end");
+      return () => timers.forEach(clearTimeout);
+    },
+  },
+};
+
+const card = document.getElementById("card");
+card.setConfig({ name: "EDITH", greeting: "Bonsoir ! Que puis-je faire pour vous ?" });
+card.hass = fakeHass;
+</script>
+</body>
+</html>
