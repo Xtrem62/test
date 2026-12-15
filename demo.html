@@ -49,13 +49,16 @@ function fakeVoice(seconds = 2.6) {
 }
 
 const replies = [
-  [/salon|lumi/i, "C'est fait, j'ai allumé la lumière du salon.", { success: [{ name: "Lampe colonne", id: "light.lampe_colone" }], failed: [] }, "action_done"],
+  [/colonne/i, "C'est fait, la lampe colonne est allumée.", { success: [{ name: "Lampe colonne", id: "light.lampe_colone" }], failed: [] }, "action_done"],
+  [/salon|lumi/i, "C'est fait, j'ai allumé la lumière du salon.", { success: [{ name: "Lampe salon", id: "light.salon" }], failed: [] }, "action_done"],
   [/volet|rideau/i, "Je ferme les volets du rez-de-chaussée.", { success: [{ name: "Baie vitrée" }, { name: "Cuisine" }], failed: [] }, "action_done"],
   [/temp|chaud|froid/i, "Il fait 20,5 degrés dans le salon. Voulez-vous que j'allume la clim ?", {}, "query_answer", true],
   [/.*/, "Bonjour ! Je suis votre assistant. Demandez-moi d'allumer une lumière ou de fermer les volets.", {}, "query_answer"],
 ];
 
 const fakeHass = {
+  // Une lampe hors ligne, pour montrer l'alerte
+  states: { "light.lampe_colone": { state: "unavailable" }, "light.salon": { state: "on" } },
   callService: async (d, s, data) => console.log("callService", d, s, data),
   connection: {
     socket: { readyState: 1, send: (b) => { fakeHass._bytes = (fakeHass._bytes || 0) + b.length; } },

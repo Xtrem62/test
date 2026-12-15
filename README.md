@@ -67,6 +67,14 @@ color: "#31d0ff"
 - Option « Préférer les commandes locales » dans le pipeline : les ordres simples
   (« allume le salon ») sont exécutés tout de suite, sans passer par l'IA.
 
+## Quand ça ne marche pas
+
+- **⚠ « X : hors ligne »** : Home Assistant annonce l'action comme réussie, mais l'appareil
+  est `unavailable` (débranché, hors de portée Zigbee/Wi-Fi). L'avatar le signale en rouge.
+- **Pendant l'écoute, un disque lumineux suit votre voix.** S'il ne bouge pas, le micro ne capte
+  rien : vérifiez l'autorisation du micro pour le navigateur ou l'app Home Assistant.
+- Le détail de chaque échange se lit dans **Paramètres → Assistants vocaux → (pipeline) → ⋮ → Débogage**.
+
 ## Le micro
 
 Les navigateurs n'autorisent le micro qu'en **HTTPS** (ou dans l'app mobile Home Assistant).

@@ -8,7 +8,7 @@
  * La carte se charge de l'avatar, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -78,6 +78,8 @@ const STYLE = `
   @keyframes spin { to { transform: rotate(360deg) } }
 
   .ripple { opacity: 0; transform-origin: 150px 155px; }
+  .vu { fill: var(--c); opacity: 0; transition: opacity .3s; }
+  .wrap[data-state="listening"] .vu { opacity: .18; }
   .wrap[data-state="listening"] .ripple { animation: ripple 1.8s ease-out infinite; }
   .wrap[data-state="listening"] .ripple.r2 { animation-delay: .6s; }
   .wrap[data-state="listening"] .ripple.r3 { animation-delay: 1.2s; }
@@ -147,6 +149,7 @@ const AVATAR_SVG = `
   <circle class="ring ripple r2" cx="150" cy="155" r="128" stroke-width="3"/>
   <circle class="ring ripple r3" cx="150" cy="155" r="128" stroke-width="3"/>
   <circle class="ring halo" cx="150" cy="155" r="134" stroke-width="3"/>
+  <circle class="vu" id="vu" cx="150" cy="155" r="100"/>
 
   <g class="float">
     <g class="breath">
@@ -274,6 +277,7 @@ class AvatarAssistantCard extends HTMLElement {
     this._eyesEl = $(".eyes");
     this._eyeL = $("#eyeL");
     this._eyeR = $("#eyeR");
+    this._vuEl = $("#vu");
 
     $(".stage").addEventListener("click", () => this._toggleListen());
     this._micBtn.addEventListener("click", () => this._toggleListen());
@@ -319,18 +323,25 @@ class AvatarAssistantCard extends HTMLElement {
     this._bubble.textContent = text || "";
   }
 
+  // Affiche ce que HA a fait. Renvoie les noms des appareils hors ligne :
+  // HA annonce "réussi" même quand l'appareil ne répond plus.
   _setChips(data) {
     this._chips.innerHTML = "";
-    if (!data) return;
+    const offline = [];
+    if (!data) return offline;
     const add = (items, ko) =>
       (items || []).forEach((t) => {
+        const name = (t.name || t.id || "").trim();
+        const dead = !ko && t.id && this._hass?.states?.[t.id]?.state === "unavailable";
         const c = document.createElement("span");
-        c.className = "chip" + (ko ? " ko" : "");
-        c.textContent = (ko ? "✕ " : "✓ ") + (t.name || t.id);
+        c.className = "chip" + (ko || dead ? " ko" : "");
+        c.textContent = dead ? `⚠ ${name} : hors ligne` : (ko ? "✕ " : "✓ ") + name;
+        if (dead) offline.push(name);
         this._chips.appendChild(c);
       });
     add(data.success, false);
     add(data.failed, true);
+    return offline;
   }
 
   // ---------- Boucle d'animation ----------
@@ -394,6 +405,10 @@ class AvatarAssistantCard extends HTMLElement {
     else if (this._state === "listening") ry = 19;
     this._eyeL.setAttribute("ry", ry);
     this._eyeR.setAttribute("ry", ry);
+
+    // Vu-mètre du micro : grossit quand on parle
+    this._micLevel = (this._micLevel || 0) * 0.9;
+    this._vuEl.setAttribute("r", (100 + Math.min(1, this._micLevel) * 34).toFixed(1));
   }
 
   _drawMouth() {
@@ -479,9 +494,17 @@ class AvatarAssistantCard extends HTMLElement {
       await ctx.audioWorklet.addModule(AvatarAssistantCard._workletUrl);
       this._workletLoaded = true;
     }
+    if (ctx.state !== "running") await ctx.resume();
     this._micSource = ctx.createMediaStreamSource(this._micStream);
     this._recorder = new AudioWorkletNode(ctx, "avatar-recorder");
     this._micSource.connect(this._recorder);
+    // Certains navigateurs (WebView Android) ne font tourner un noeud que s'il mène à la sortie.
+    if (!this._muteOut) {
+      this._muteOut = ctx.createGain();
+      this._muteOut.gain.value = 0;
+      this._muteOut.connect(ctx.destination);
+    }
+    this._recorder.connect(this._muteOut);
     return ctx.sampleRate;
   }
 
@@ -539,10 +562,18 @@ class AvatarAssistantCard extends HTMLElement {
     }
     this._setState("listening");
     const pending = []; // audio capté avant que HA ne donne l'identifiant
+    const mic = { chunks: 0, peak: 0 };
     this._recorder.port.onmessage = (ev) => {
       const run = this._run;
       if (!run || run.audioEnded) return;
-      const pcm = new Uint8Array(ev.data.buffer);
+      const samples = ev.data;
+      let sum = 0;
+      for (let i = 0; i < samples.length; i += 4) sum += (samples[i] / 32768) ** 2;
+      const rms = Math.sqrt(sum / Math.ceil(samples.length / 4));
+      mic.chunks++;
+      mic.peak = Math.max(mic.peak, rms);
+      this._micLevel = Math.max(this._micLevel || 0, rms * 8);
+      const pcm = new Uint8Array(samples.buffer);
       if (run.handlerId == null) {
         pending.push(pcm);
         return;
@@ -551,6 +582,14 @@ class AvatarAssistantCard extends HTMLElement {
       this._sendChunk(run.handlerId, pcm);
     };
     this._startRun({ start_stage: "stt", input: { sample_rate: sampleRate } });
+    this._mic = mic;
+    // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
+    clearTimeout(this._micCheck);
+    this._micCheck = setTimeout(() => {
+      if (this._state !== "listening") return;
+      if (!mic.chunks) this._hint.textContent = "⚠ Le micro n'envoie aucun son";
+      else if (mic.peak < 0.003) this._hint.textContent = "⚠ Je n'entends que du silence. Le micro est-il autorisé ?";
+    }, 2500);
   }
 
   _sendChunk(handlerId, pcm) {
@@ -631,8 +670,13 @@ class AvatarAssistantCard extends HTMLElement {
         const speech = resp.speech?.plain?.speech;
         if (speech) this._setBubble(speech);
         this._spoken = true;
-        this._setChips(resp.data);
-        this._wrap.classList.toggle("happy", resp.response_type === "action_done");
+        const offline = this._setChips(resp.data);
+        if (offline.length) {
+          this._setBubble(
+            `${speech || ""}\n⚠ En réalité, ${offline.join(", ")} ne répond pas (appareil hors ligne) : rien n'a changé.`
+          );
+        }
+        this._wrap.classList.toggle("happy", resp.response_type === "action_done" && !offline.length);
         break;
       }
       case "tts-end":
@@ -643,11 +687,17 @@ class AvatarAssistantCard extends HTMLElement {
         run.unsub?.();
         if (!run.played && this._state !== "error") this._finish(run);
         break;
-      case "error":
+      case "error": {
         this._endAudioStream();
         run.unsub?.();
-        this._showError(this._errorText(d));
+        let text = this._errorText(d);
+        if (d.code?.startsWith("stt-") && this._mic) {
+          if (!this._mic.chunks) text = "Le micro n'a envoyé aucun son à Home Assistant.";
+          else if (this._mic.peak < 0.003) text = "Le micro n'a capté que du silence. Vérifiez qu'il est autorisé pour l'app.";
+        }
+        this._showError(text);
         break;
+      }
     }
   }
 
