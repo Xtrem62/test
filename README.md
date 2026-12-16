@@ -23,7 +23,8 @@ micro ──► STT ──► agent de conversation ──► actions HA ──�
 | Parole | orange | l'orbe pulse et ondule au rythme de la voix (analyse audio) |
 | Erreur | rouge | message d'erreur, retour au repos après 4 s |
 
-L'orbe est dessinée en WebGL. Sans WebGL, une orbe simplifiée la remplace.
+L'orbe est dessinée en WebGL, entourée de 4 000 particules qui suivent sa déformation.
+Sans WebGL, une orbe simplifiée la remplace.
 Les couleurs se changent avec `color` (repos) ou les variables CSS `--avatar-listen-color`,
 `--avatar-think-color`, `--avatar-speak-color` et `--avatar-error-color` (par exemple avec card-mod).
 

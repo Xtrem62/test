@@ -95,7 +95,31 @@ const STYLE = `
   .hint { min-height: 1.3em; font-size: .75em; color: var(--secondary-text-color); text-align: center; }
 `;
 
-// L'orbe : un seul shader WebGL sur un carré, sans bibliothèque.
+// L'orbe : un shader WebGL sur un carré, plus des milliers de particules, sans bibliothèque.
+
+// Bruit et contour de l'orbe, partagés par l'orbe et les particules :
+// les particules suivent exactement la même déformation que le bord.
+const ORB_COMMON = `
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+// Contour vivant : il respire, frémit, et ondule avec la voix et le micro.
+float orbRadius(vec2 dir, float t, float energy, float voice, float mic) {
+  float wob = (noise(dir * 1.4 + vec2(t * 0.35, -t * 0.27)) - 0.5) * (0.03 + 0.05 * energy)
+            + (noise(dir * 2.6 + vec2(-t * 2.2, t * 1.7)) - 0.5) * 0.16 * voice
+            + (noise(dir * 3.0 + vec2(t * 1.4, t * 1.1)) - 0.5) * 0.08 * mic;
+  return 0.6 * (1.0 + 0.015 * sin(t * 1.3) + 0.07 * voice + 0.04 * mic + wob);
+}
+`;
+
 const ORB_VERTEX = `
 attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
@@ -117,18 +141,7 @@ uniform float uMic;    // niveau du micro (0..1)
 uniform float uThink;  // 1 pendant la réflexion
 uniform float uListen; // 1 pendant l'écoute
 uniform vec2 uLook;    // le reflet suit le doigt / la souris
-
-float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
+${ORB_COMMON}
 float fbm(vec2 p) {
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
@@ -142,11 +155,7 @@ void main() {
   float len = length(p);
   vec2 dir = p / max(len, 1e-4);
 
-  // Contour vivant : il respire, frémit, et ondule avec la voix.
-  float wob = (noise(dir * 1.4 + vec2(t * 0.35, -t * 0.27)) - 0.5) * (0.03 + 0.05 * uEnergy)
-            + (noise(dir * 2.6 + vec2(-t * 2.2, t * 1.7)) - 0.5) * 0.16 * uVoice
-            + (noise(dir * 3.0 + vec2(t * 1.4, t * 1.1)) - 0.5) * 0.08 * uMic;
-  float R = 0.6 * (1.0 + 0.015 * sin(t * 1.3) + 0.07 * uVoice + 0.04 * uMic + wob);
+  float R = orbRadius(dir, t, uEnergy, uVoice, uMic);
   float edge = (len - R) / R;
   float inside = 1.0 - smoothstep(-px / R, px / R, edge);
 
@@ -185,6 +194,53 @@ void main() {
   float aOut = clamp(halo * 0.7 + rip * 0.8, 0.0, 1.0);
 
   gl_FragColor = vec4(mix(outside, col, inside), mix(aOut, 1.0, inside));
+}
+`;
+
+// Particules en suspension : chacune flotte à sa distance du bord déformé.
+// aP = (angle de départ, distance au bord, vitesse d'orbite, graine)
+const PARTICLE_COUNT = 4000;
+const PARTICLE_VERTEX = `
+attribute vec4 aP;
+uniform float uTime;
+uniform float uEnergy;
+uniform float uVoice;
+uniform float uMic;
+uniform float uThink;
+uniform float uListen;
+uniform float uSize;
+uniform vec3 uA;
+uniform vec3 uB;
+varying vec4 vCol;
+${ORB_COMMON}
+void main() {
+  float t = uTime;
+  float seed = aP.w;
+  float ang = aP.x + t * aP.z * (1.0 + 2.5 * uThink);
+  vec2 dir = vec2(cos(ang), sin(ang));
+  float R = orbRadius(dir, t, uEnergy, uVoice, uMic);
+  // Chaque grain flotte un peu ; la voix les souffle vers l'extérieur avec les mêmes ondes que le bord.
+  float drift = 0.03 * sin(t * (0.5 + seed * 0.7) + seed * 40.0);
+  float push = noise(dir * 2.6 + vec2(-t * 2.2, t * 1.7)) * 0.7 * uVoice + uMic * 0.35 * seed;
+  float d = aP.y * (1.0 + push) + drift + 0.03 * uListen * sin(t * 3.0 - aP.y * 25.0);
+  vec2 p = dir * R * (1.0 + max(d, 0.012));
+  p += 0.03 * vec2(noise(vec2(seed * 50.0, t * 0.3)) - 0.5, noise(vec2(t * 0.3, seed * 70.0)) - 0.5);
+  gl_Position = vec4(p, 0.0, 1.0);
+  float twinkle = 0.55 + 0.45 * sin(t * (1.5 + seed * 3.0) + seed * 90.0);
+  float fade = exp(-aP.y * 2.6);
+  gl_PointSize = uSize * (0.6 + 1.6 * fract(seed * 7.31)) * (1.0 + 0.4 * uVoice);
+  vec3 col = mix(uA, uB, fract(seed * 13.7)) * 0.8 + 0.3;
+  float a = fade * twinkle * (0.4 + 0.4 * uEnergy + 0.5 * uVoice + 0.3 * uMic);
+  vCol = vec4(col * a, a);
+}
+`;
+
+const PARTICLE_FRAGMENT = `
+precision mediump float;
+varying vec4 vCol;
+void main() {
+  float m = smoothstep(0.5, 0.05, length(gl_PointCoord - 0.5));
+  gl_FragColor = vCol * m;
 }
 `;
 
@@ -386,22 +442,35 @@ class AvatarAssistantCard extends HTMLElement {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
       return s;
     };
-    try {
+    const program = (vs, fs, attr, data, names) => {
       const prog = gl.createProgram();
-      gl.attachShader(prog, shader(gl.VERTEX_SHADER, ORB_VERTEX));
-      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, ORB_FRAGMENT));
+      gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs));
+      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-      gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const loc = gl.getAttribLocation(prog, "aPos");
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      this._u = {};
-      for (const n of ["uRes", "uTime", "uA", "uB", "uEnergy", "uVoice", "uMic", "uThink", "uListen", "uLook"])
-        this._u[n] = gl.getUniformLocation(prog, n);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const u = {};
+      for (const n of names) u[n] = gl.getUniformLocation(prog, n);
+      return { prog, buf, loc: gl.getAttribLocation(prog, attr), u };
+    };
+    try {
+      this._orbProg = program(ORB_VERTEX, ORB_FRAGMENT, "aPos", new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [
+        "uRes", "uTime", "uA", "uB", "uEnergy", "uVoice", "uMic", "uThink", "uListen", "uLook",
+      ]);
+      const pts = new Float32Array(PARTICLE_COUNT * 4);
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        pts[i * 4] = Math.random() * Math.PI * 2; // angle
+        pts[i * 4 + 1] = 0.02 + Math.pow(Math.random(), 1.7) * 0.62; // plus dense près du bord
+        pts[i * 4 + 2] = (Math.random() - 0.5) * 0.3; // orbite lente, dans les deux sens
+        pts[i * 4 + 3] = Math.random(); // graine
+      }
+      this._partProg = program(PARTICLE_VERTEX, PARTICLE_FRAGMENT, "aP", pts, [
+        "uTime", "uEnergy", "uVoice", "uMic", "uThink", "uListen", "uSize", "uA", "uB",
+      ]);
       gl.clearColor(0, 0, 0, 0);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // couleurs prémultipliées
       this._gl = gl;
       return true;
     } catch (e) {
@@ -477,9 +546,17 @@ class AvatarAssistantCard extends HTMLElement {
     const b = hslToRgb(o.h + o.acc, Math.min(1, o.s + 0.1), o.l * 0.92);
     const gl = this._gl;
     if (gl) {
-      const u = this._u;
+      const use = (pr, size) => {
+        gl.useProgram(pr.prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pr.buf);
+        gl.enableVertexAttribArray(pr.loc);
+        gl.vertexAttribPointer(pr.loc, size, gl.FLOAT, false, 0, 0);
+        return pr.u;
+      };
       gl.viewport(0, 0, w, w);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.BLEND);
+      let u = use(this._orbProg, 2);
       gl.uniform2f(u.uRes, w, w);
       gl.uniform1f(u.uTime, time % 3600);
       gl.uniform3fv(u.uA, a);
@@ -491,6 +568,19 @@ class AvatarAssistantCard extends HTMLElement {
       gl.uniform1f(u.uListen, o.listen);
       gl.uniform2f(u.uLook, o.lx, o.ly);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.enable(gl.BLEND);
+      u = use(this._partProg, 4);
+      gl.uniform1f(u.uTime, time % 3600);
+      gl.uniform1f(u.uEnergy, o.energy);
+      gl.uniform1f(u.uVoice, o.voice);
+      gl.uniform1f(u.uMic, o.mic);
+      gl.uniform1f(u.uThink, o.think);
+      gl.uniform1f(u.uListen, o.listen);
+      gl.uniform1f(u.uSize, w / 190);
+      gl.uniform3fv(u.uA, a);
+      gl.uniform3fv(u.uB, b);
+      gl.drawArrays(gl.POINTS, 0, PARTICLE_COUNT);
       return;
     }
     const c = this._ctx2d;
