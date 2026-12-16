@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.1.1";
+const CARD_VERSION = "2.2.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -18,26 +18,40 @@ const STATE_LABELS = {
   error: "Oups…",
 };
 
-// Petit AudioWorklet : renvoie des blocs PCM 16 bits mono au thread principal.
+// Petit AudioWorklet : renvoie des blocs PCM 16 bits mono, rééchantillonnés en 16 kHz
+// (ce qu'attendent la reconnaissance vocale et le mot d'activation : 3 fois moins de données).
+const MIC_RATE = 16000;
 const RECORDER_WORKLET = `
 class AvatarRecorder extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.buf = new Int16Array(2048); // ~40 ms à 48 kHz : moins de messages WebSocket
+    this.step = Math.max(1, sampleRate / ${MIC_RATE});
+    this.pos = 0; // position de lecture ; -1 = dernier échantillon du bloc précédent
+    this.last = 0;
+    this.buf = new Int16Array(1024); // 64 ms à 16 kHz
     this.n = 0;
+  }
+  push(v) {
+    const s = Math.max(-1, Math.min(1, v));
+    this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    if (this.n === this.buf.length) {
+      this.port.postMessage(this.buf, [this.buf.buffer]);
+      this.buf = new Int16Array(1024);
+      this.n = 0;
+    }
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
-    if (ch) {
-      for (let i = 0; i < ch.length; i++) {
-        const s = Math.max(-1, Math.min(1, ch[i]));
-        this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
-        if (this.n === this.buf.length) {
-          this.port.postMessage(this.buf, [this.buf.buffer]);
-          this.buf = new Int16Array(2048);
-          this.n = 0;
-        }
+    if (ch && ch.length) {
+      let p = this.pos;
+      for (; p < ch.length - 1; p += this.step) {
+        const i = Math.floor(p);
+        const f = p - i;
+        const a = i < 0 ? this.last : ch[i];
+        this.push(a + (ch[i + 1] - a) * f);
       }
+      this.pos = p - ch.length;
+      this.last = ch[ch.length - 1];
     }
     return true;
   }
@@ -301,6 +315,8 @@ class AvatarAssistantCard extends HTMLElement {
       continue_conversation: true, // ré-écoute si l'agent pose une question
       show_text_input: true,
       greeting: null,
+      wake_word: false, // veille : écoute le mot d'activation du pipeline (ex. « Hey Jarvis »)
+      wake_sound: true, // petit bip quand le mot d'activation est entendu
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -314,7 +330,9 @@ class AvatarAssistantCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const first = !this._hass;
     this._hass = hass;
+    if (first && this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
   }
 
   getCardSize() {
@@ -323,11 +341,19 @@ class AvatarAssistantCard extends HTMLElement {
 
   connectedCallback() {
     if (!this._raf) this._raf = requestAnimationFrame((t) => this._tick(t));
+    if (!this._onVisibility) {
+      this._onVisibility = () => (document.hidden ? this._pauseWake() : this._resumeWake());
+      document.addEventListener("visibilitychange", this._onVisibility);
+    }
+    if (this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
   }
 
   disconnectedCallback() {
     cancelAnimationFrame(this._raf);
     this._raf = null;
+    if (this._onVisibility) document.removeEventListener("visibilitychange", this._onVisibility);
+    this._onVisibility = null;
+    clearTimeout(this._wakeTimer);
     this._stopAll();
   }
 
@@ -690,10 +716,12 @@ class AvatarAssistantCard extends HTMLElement {
   async _replay() {
     const url = this._blockedUrl;
     this._blockedUrl = null;
+    this._stopAll(); // coupe la veille pendant la réponse
     this._ensureAudioCtx();
     this._setState("speaking");
     const ok = await this._play(url);
     if (this._state === "speaking") this._setState("idle", ok ? undefined : "🔇 Le son est bloqué par l'appareil");
+    this._scheduleWake();
   }
 
   _stopPlayback() {
@@ -739,7 +767,7 @@ class AvatarAssistantCard extends HTMLElement {
       this._muteOut.connect(ctx.destination);
     }
     this._recorder.connect(this._muteOut);
-    return ctx.sampleRate;
+    return MIC_RATE;
   }
 
   _stopMic() {
@@ -767,8 +795,100 @@ class AvatarAssistantCard extends HTMLElement {
     if (socket && socket.readyState === 1) socket.send(bytes);
   }
 
+  // ---------- Mot d'activation ----------
+  // Le micro part en continu vers Home Assistant, qui guette le mot d'activation sur la box
+  // (openWakeWord) ; la phrase n'est envoyée à la reconnaissance vocale qu'ensuite.
+  async _wakeInfo() {
+    if (this._wakeChecked) return;
+    this._wakeChecked = true;
+    try {
+      const pipe = await this._hass.callWS({
+        type: "assist_pipeline/pipeline/get",
+        ...(this._config.pipeline_id ? { pipeline_id: this._config.pipeline_id } : {}),
+      });
+      this._wakeMissing = !pipe.wake_word_entity;
+      if (pipe.wake_word_entity && pipe.wake_word_id) {
+        const info = await this._hass.callWS({ type: "wake_word/info", entity_id: pipe.wake_word_entity });
+        const w = (info.wake_words || []).find((x) => x.id === pipe.wake_word_id);
+        this._wakePhrase = w?.phrase || w?.name || null;
+      }
+    } catch (e) {}
+  }
+
+  _wakeHint() {
+    return this._wakePhrase ? `Dites « ${this._wakePhrase} »` : "Dites le mot d'activation";
+  }
+
+  _waitingWake() {
+    return !!(this._run && this._run.wake && !this._run.woke);
+  }
+
+  // Relance la veille après chaque échange.
+  _scheduleWake(delay = 400) {
+    clearTimeout(this._wakeTimer);
+    if (!this._config?.wake_word || !this._wakeArmed) return;
+    this._wakeTimer = setTimeout(() => {
+      if (this._wakeArmed && this.isConnected && !document.hidden && this._state === "idle" && !this._run)
+        this._listen(true);
+    }, delay);
+  }
+
+  // Au retour sur la page : la veille reprend si le navigateur laisse rouvrir le son,
+  // sinon il faudra toucher l'orbe.
+  async _resumeWake() {
+    if (!this._config?.wake_word || !this._hass || !this.isConnected || document.hidden) return;
+    if (this._run || this._state !== "idle") return;
+    await this._wakeInfo();
+    const ctx = this._ensureAudioCtx();
+    if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
+    if (ctx.state === "running" && (this._wakeArmed || navigator.userActivation?.hasBeenActive)) {
+      this._wakeArmed = true;
+      this._scheduleWake(0);
+    } else if (this._state === "idle") {
+      this._hint.textContent = `Touchez l'orbe pour activer « ${this._wakePhrase || "le mot d'activation"} »`;
+    }
+  }
+
+  _pauseWake() {
+    clearTimeout(this._wakeTimer);
+    if (this._waitingWake()) {
+      this._stopAll();
+      this._setState("idle");
+    }
+  }
+
+  _chime() {
+    const ctx = this._audioCtx;
+    if (!this._config.wake_sound || !ctx || ctx.state !== "running") return;
+    const t = ctx.currentTime;
+    [660, 990].forEach((freq, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const at = t + i * 0.09;
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.12, at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.16);
+      o.connect(g).connect(ctx.destination);
+      o.start(at);
+      o.stop(at + 0.18);
+    });
+  }
+
   // ---------- Pipeline Assist ----------
   _toggleListen() {
+    if (this._config.wake_word && !this._wakeArmed) {
+      // Premier toucher : il autorise le micro et le son, puis la veille commence.
+      this._wakeArmed = true;
+      this._ensureAudioCtx();
+      this._listen(true);
+      return;
+    }
+    if (this._waitingWake()) {
+      // Pendant la veille, toucher l'orbe fait parler tout de suite.
+      this._listen();
+      return;
+    }
     if (this._state === "listening") {
       this._endAudioStream();
       this._setState("thinking");
@@ -777,25 +897,38 @@ class AvatarAssistantCard extends HTMLElement {
     if (this._state === "speaking" || this._state === "thinking") {
       this._stopAll();
       this._setState("idle");
+      this._scheduleWake();
       return;
     }
     this._listen();
   }
 
-  async _listen() {
+  async _listen(wake = false) {
     this._stopAll();
-    this._blockedUrl = null;
-    this._you.textContent = "";
-    this._setBubble("");
-    this._setChips(null);
+    clearTimeout(this._wakeTimer);
+    if (wake) {
+      await this._wakeInfo();
+      if (this._wakeMissing) {
+        this._wakeArmed = false;
+        this._showError("Le pipeline Assist n'a pas de mot d'activation : choisissez-en un dans ses réglages.");
+        return;
+      }
+    } else {
+      this._blockedUrl = null;
+      this._you.textContent = "";
+      this._setBubble("");
+      this._setChips(null);
+    }
     let sampleRate;
     try {
       sampleRate = await this._startMic();
     } catch (e) {
+      this._wakeArmed = false;
       this._showError(e.name === "NotAllowedError" ? "Accès au micro refusé." : e.message);
       return;
     }
-    this._setState("listening");
+    if (wake) this._setState("idle", this._wakeHint());
+    else this._setState("listening");
     const pending = []; // audio capté avant que HA ne donne l'identifiant
     const mic = { chunks: 0, peak: 0 };
     this._recorder.port.onmessage = (ev) => {
@@ -806,8 +939,10 @@ class AvatarAssistantCard extends HTMLElement {
       for (let i = 0; i < samples.length; i += 4) sum += (samples[i] / 32768) ** 2;
       const rms = Math.sqrt(sum / Math.ceil(samples.length / 4));
       mic.chunks++;
-      mic.peak = Math.max(mic.peak, rms);
-      this._micLevel = Math.max(this._micLevel || 0, rms * 8);
+      if (this._state === "listening") {
+        mic.peak = Math.max(mic.peak, rms);
+        this._micLevel = Math.max(this._micLevel || 0, rms * 8);
+      }
       const pcm = new Uint8Array(samples.buffer);
       if (run.handlerId == null) {
         pending.push(pcm);
@@ -816,9 +951,18 @@ class AvatarAssistantCard extends HTMLElement {
       while (pending.length) this._sendChunk(run.handlerId, pending.shift());
       this._sendChunk(run.handlerId, pcm);
     };
-    this._startRun({ start_stage: "stt", input: { sample_rate: sampleRate } });
     this._mic = mic;
-    // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
+    if (wake) {
+      // La veille dure jusqu'au mot d'activation (relancée chaque heure par sécurité).
+      this._startRun({ start_stage: "wake_word", input: { sample_rate: sampleRate, timeout: 3600 }, timeout: 3600 });
+      return;
+    }
+    this._startRun({ start_stage: "stt", input: { sample_rate: sampleRate } });
+    this._micCheckStart(mic);
+  }
+
+  // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
+  _micCheckStart(mic) {
     clearTimeout(this._micCheck);
     this._micCheck = setTimeout(() => {
       if (this._state !== "listening") return;
@@ -848,6 +992,7 @@ class AvatarAssistantCard extends HTMLElement {
   async _startRun(opts) {
     if (!this._hass) return this._showError("Home Assistant n'est pas encore connecté.");
     const run = { handlerId: null, audioEnded: false, played: false, speech: "", unsub: null };
+    run.wake = opts.start_stage === "wake_word";
     this._run = run;
     const msg = {
       type: "assist_pipeline/run",
@@ -880,6 +1025,17 @@ class AvatarAssistantCard extends HTMLElement {
         run.handlerId = d.runner_data?.stt_binary_handler_id ?? null;
         // Avec un agent qui diffuse sa réponse, l'URL audio est connue dès le départ.
         if (d.tts_output?.url && d.tts_output?.stream_response) run.streamUrl = d.tts_output.url;
+        break;
+      case "wake_word-end":
+        if (d.wake_word_output && Object.keys(d.wake_word_output).length) {
+          run.woke = true;
+          this._you.textContent = "";
+          this._setBubble("");
+          this._setChips(null);
+          this._chime();
+          this._setState("listening");
+          if (this._mic) this._micCheckStart(this._mic);
+        }
         break;
       case "stt-vad-end":
         // Fin de phrase détectée par HA : on coupe le micro.
@@ -925,6 +1081,18 @@ class AvatarAssistantCard extends HTMLElement {
       case "error": {
         this._endAudioStream();
         run.unsub?.();
+        if (run.wake && !run.woke) {
+          this._run = null;
+          if (d.code === "wake-word-timeout" || d.code === "timeout") {
+            // Fin normale d'une longue veille : on la relance sans rien dire.
+            this._setState("idle");
+            this._scheduleWake(300);
+          } else {
+            this._wakeArmed = false;
+            this._showError(`Mot d'activation indisponible : ${d.message || d.code}`);
+          }
+          break;
+        }
         let text = this._errorText(d);
         if (d.code?.startsWith("stt-") && this._mic) {
           if (!this._mic.chunks) text = "Le micro n'a envoyé aucun son à Home Assistant.";
@@ -945,7 +1113,8 @@ class AvatarAssistantCard extends HTMLElement {
       // Son refusé par l'appareil : on garde la réponse pour la rejouer au prochain toucher.
       this._run = null;
       this._blockedUrl = url;
-      this._setState("idle", "🔇 Touchez l'avatar pour entendre la réponse");
+      this._setState("idle", "🔇 Touchez l'orbe pour entendre la réponse");
+      this._scheduleWake(1500);
       return;
     }
     this._finish(run);
@@ -957,6 +1126,7 @@ class AvatarAssistantCard extends HTMLElement {
     this._stopPlayback();
     this._setState("idle");
     if (run.continue && this._config.continue_conversation) this._listen();
+    else this._scheduleWake();
   }
 
   _errorText(d) {
@@ -975,7 +1145,11 @@ class AvatarAssistantCard extends HTMLElement {
     this._setBubble(text);
     this._setState("error");
     clearTimeout(this._errTimer);
-    this._errTimer = setTimeout(() => this._state === "error" && this._setState("idle"), 4000);
+    this._errTimer = setTimeout(() => {
+      if (this._state !== "error") return;
+      this._setState("idle");
+      this._scheduleWake(0);
+    }, 4000);
   }
 
   _stopAll() {

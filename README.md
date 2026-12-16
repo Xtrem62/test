@@ -54,6 +54,7 @@ views:
       - type: custom:avatar-assistant-card
         name: EDITH
         fullscreen: true
+        wake_word: true
 ```
 
 ## Options
@@ -68,6 +69,8 @@ views:
 | `greeting` | — | Phrase affichée au démarrage |
 | `color` | `#4f8cff` | Couleur de l'orbe au repos |
 | `fullscreen` | `false` | Occupe tout l'écran : à mettre dans une vue de type **Panneau** |
+| `wake_word` | `false` | Veille : écoute en continu le mot d'activation du pipeline (ex. « Hey Jarvis »). Touchez l'orbe une fois pour l'activer |
+| `wake_sound` | `true` | Petit bip quand le mot d'activation est entendu |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
@@ -114,3 +117,11 @@ python3 -m http.server 8000
 ```
 
 Les réponses y sont simulées, avec une voix synthétique pour voir la synchronisation des lèvres.
+
+## Mot d'activation (« Hey Jarvis »)
+
+Avec `wake_word: true`, la carte envoie le micro en continu à Home Assistant (en 16 kHz, environ 32 Ko/s,
+sur le réseau local) ; le moteur de mot d'activation du pipeline (openWakeWord) l'écoute sur la box. Rien ne
+part vers la reconnaissance vocale avant le mot d'activation. Choisissez le mot dans les réglages du pipeline
+Assist (Okay Nabu, Hey Jarvis, Hey Mycroft, Alexa, Hey Rhasspy). La veille s'arrête quand la page est cachée
+(écran éteint, autre app) et reprend au retour ; si le navigateur exige un toucher, l'orbe le demande.
