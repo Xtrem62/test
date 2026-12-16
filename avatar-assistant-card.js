@@ -1,14 +1,14 @@
 /*
  * avatar-assistant-card
- * Carte Lovelace : un avatar animé qui écoute, répond à voix haute
- * (synchronisation des lèvres) et pilote Home Assistant via un pipeline Assist.
+ * Carte Lovelace : une orbe lumineuse qui écoute, répond à voix haute
+ * (elle pulse au rythme de la voix) et pilote Home Assistant via un pipeline Assist.
  *
  * Le pipeline Assist fait tout le travail côté HA :
  *   micro (STT) -> agent de conversation (OpenAI, Assist, ...) -> actions HA -> voix (TTS)
- * La carte se charge de l'avatar, du micro et de la lecture audio.
+ * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "1.2.0";
+const CARD_VERSION = "2.0.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -49,7 +49,7 @@ const STYLE = `
   :host { display: block; }
   ha-card { overflow: hidden; position: relative; }
   .wrap {
-    --c: var(--avatar-color, #31d0ff);
+    --c: var(--avatar-color, #4f8cff);
     display: flex; flex-direction: column; align-items: center;
     padding: 16px 16px 12px; gap: 8px;
     background:
@@ -57,52 +57,15 @@ const STYLE = `
       var(--ha-card-background, var(--card-background-color, #111));
     transition: background 0.6s;
   }
-  .wrap[data-state="listening"] { --c: var(--avatar-listen-color, #3ee08f); }
-  .wrap[data-state="thinking"]  { --c: var(--avatar-think-color, #a679ff); }
-  .wrap[data-state="error"]     { --c: var(--avatar-error-color, #ff5a6a); }
+  .wrap[data-state="listening"] { --c: var(--avatar-listen-color, #2ee6c9); }
+  .wrap[data-state="thinking"]  { --c: var(--avatar-think-color, #a45cff); }
+  .wrap[data-state="speaking"]  { --c: var(--avatar-speak-color, #ff8a3d); }
+  .wrap[data-state="error"]     { --c: var(--avatar-error-color, #ff4d6a); }
   .title { font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); letter-spacing: .04em; }
 
   .stage { position: relative; width: min(100%, var(--avatar-size, 260px)); aspect-ratio: 1; cursor: pointer;
            -webkit-tap-highlight-color: transparent; }
-  svg { width: 100%; height: 100%; overflow: visible; }
-
-  /* Lévitation et respiration */
-  .float { animation: float 6s ease-in-out infinite; transform-origin: 150px 160px; }
-  @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
-  .breath { animation: breath 4s ease-in-out infinite; transform-origin: 150px 170px; }
-  @keyframes breath { 0%,100% { transform: scale(1) } 50% { transform: scale(1.015) } }
-
-  .ring { fill: none; stroke: var(--c); transition: stroke .5s; }
-  .halo { opacity: .35; stroke-dasharray: 18 14; transform-origin: 150px 155px; animation: spin 18s linear infinite; }
-  .wrap[data-state="thinking"] .halo { opacity: .9; animation-duration: 2.2s; stroke-dasharray: 40 22; }
-  @keyframes spin { to { transform: rotate(360deg) } }
-
-  .ripple { opacity: 0; transform-origin: 150px 155px; }
-  .vu { fill: var(--c); opacity: 0; transition: opacity .3s; }
-  .wrap[data-state="listening"] .vu { opacity: .18; }
-  .wrap[data-state="listening"] .ripple { animation: ripple 1.8s ease-out infinite; }
-  .wrap[data-state="listening"] .ripple.r2 { animation-delay: .6s; }
-  .wrap[data-state="listening"] .ripple.r3 { animation-delay: 1.2s; }
-  @keyframes ripple { 0% { opacity: .8; transform: scale(.75) } 100% { opacity: 0; transform: scale(1.25) } }
-
-  .head { fill: url(#headGrad); stroke: color-mix(in srgb, var(--c) 55%, #fff 10%); stroke-width: 2.5; transition: stroke .5s; }
-  .visor { fill: #07131c; stroke: color-mix(in srgb, var(--c) 40%, transparent); stroke-width: 1.5; }
-  .glow { fill: var(--c); transition: fill .5s; filter: url(#glow); }
-  .eye { transition: fill .5s; }
-  .eyes { transition: transform .25s ease-out; }
-  .lids { transform-origin: 150px 140px; }
-  .antenna-tip { animation: pulse 2.4s ease-in-out infinite; }
-  .wrap[data-state="listening"] .antenna-tip { animation-duration: .8s; }
-  .wrap[data-state="thinking"] .antenna-tip { animation-duration: .45s; }
-  @keyframes pulse { 0%,100% { opacity: .55 } 50% { opacity: 1 } }
-  .cheek { fill: #ff7aa8; opacity: .0; transition: opacity .6s; }
-  .wrap[data-state="speaking"] .cheek, .wrap[data-state="idle"].happy .cheek { opacity: .35; }
-  .dots circle { fill: var(--c); opacity: 0; }
-  .wrap[data-state="thinking"] .dots circle { animation: dot 1.2s ease-in-out infinite; }
-  .wrap[data-state="thinking"] .dots circle:nth-child(2) { animation-delay: .2s; }
-  .wrap[data-state="thinking"] .dots circle:nth-child(3) { animation-delay: .4s; }
-  @keyframes dot { 0%,100% { opacity: .15; transform: translateY(0) } 50% { opacity: 1; transform: translateY(-5px) } }
-  .mouth { fill: #04090d; stroke: var(--c); stroke-width: 2.5; stroke-linejoin: round; transition: stroke .5s; }
+  .stage canvas { position: absolute; inset: -14%; width: 128%; height: 128%; display: block; pointer-events: none; }
 
   .bubble {
     min-height: 1.4em; max-width: 100%; text-align: center; color: var(--primary-text-color);
@@ -132,60 +95,107 @@ const STYLE = `
   .hint { min-height: 1.3em; font-size: .75em; color: var(--secondary-text-color); text-align: center; }
 `;
 
-const AVATAR_SVG = `
-<svg viewBox="0 0 300 300" role="img" aria-label="Avatar de l'assistant">
-  <defs>
-    <radialGradient id="headGrad" cx="50%" cy="35%" r="70%">
-      <stop offset="0%" stop-color="#2b3a4a"/>
-      <stop offset="100%" stop-color="#121a24"/>
-    </radialGradient>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="3.2" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-  </defs>
+// L'orbe : un seul shader WebGL sur un carré, sans bibliothèque.
+const ORB_VERTEX = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
 
-  <circle class="ring ripple r1" cx="150" cy="155" r="128" stroke-width="3"/>
-  <circle class="ring ripple r2" cx="150" cy="155" r="128" stroke-width="3"/>
-  <circle class="ring ripple r3" cx="150" cy="155" r="128" stroke-width="3"/>
-  <circle class="ring halo" cx="150" cy="155" r="134" stroke-width="3"/>
-  <circle class="vu" id="vu" cx="150" cy="155" r="100"/>
+const ORB_FRAGMENT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec3 uA;       // couleur principale de l'état
+uniform vec3 uB;       // couleur d'accent
+uniform float uEnergy; // vivacité générale (0..1)
+uniform float uVoice;  // niveau de la voix qui sort (0..1)
+uniform float uMic;    // niveau du micro (0..1)
+uniform float uThink;  // 1 pendant la réflexion
+uniform float uListen; // 1 pendant l'écoute
+uniform vec2 uLook;    // le reflet suit le doigt / la souris
 
-  <g class="float">
-    <g class="breath">
-      <!-- antenne -->
-      <line x1="150" y1="58" x2="150" y2="30" stroke="#5b6b7c" stroke-width="4" stroke-linecap="round"/>
-      <circle class="glow antenna-tip" cx="150" cy="24" r="8"/>
-      <!-- oreilles -->
-      <rect x="40" y="128" width="22" height="54" rx="10" fill="#1b2633" stroke="#3a4a5a" stroke-width="2"/>
-      <rect x="238" y="128" width="22" height="54" rx="10" fill="#1b2633" stroke="#3a4a5a" stroke-width="2"/>
-      <rect class="glow" x="46" y="146" width="10" height="18" rx="5" opacity=".7"/>
-      <rect class="glow" x="244" y="146" width="10" height="18" rx="5" opacity=".7"/>
-      <!-- tête -->
-      <rect class="head" x="58" y="58" width="184" height="196" rx="78"/>
-      <!-- visière -->
-      <rect class="visor" x="78" y="96" width="144" height="128" rx="56"/>
-      <!-- yeux -->
-      <g class="eyes">
-        <g class="lids">
-          <ellipse class="glow eye" id="eyeL" cx="122" cy="140" rx="13" ry="17"/>
-          <ellipse class="glow eye" id="eyeR" cx="178" cy="140" rx="13" ry="17"/>
-        </g>
-        <circle cx="126" cy="133" r="4" fill="#fff" opacity=".8"/>
-        <circle cx="182" cy="133" r="4" fill="#fff" opacity=".8"/>
-      </g>
-      <!-- joues -->
-      <ellipse class="cheek" cx="100" cy="176" rx="11" ry="6"/>
-      <ellipse class="cheek" cx="200" cy="176" rx="11" ry="6"/>
-      <!-- bouche -->
-      <path class="mouth" id="mouth" d=""/>
-      <!-- points de réflexion -->
-      <g class="dots">
-        <circle cx="136" cy="238" r="4"/><circle cx="150" cy="238" r="4"/><circle cx="164" cy="238" r="4"/>
-      </g>
-    </g>
-  </g>
-</svg>`;
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return s;
+}
+
+void main() {
+  float px = 2.0 / min(uRes.x, uRes.y);
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) * px;
+  float t = uTime;
+  float len = length(p);
+  vec2 dir = p / max(len, 1e-4);
+
+  // Contour vivant : il respire, frémit, et ondule avec la voix.
+  float wob = (noise(dir * 1.4 + vec2(t * 0.35, -t * 0.27)) - 0.5) * (0.03 + 0.05 * uEnergy)
+            + (noise(dir * 2.6 + vec2(-t * 2.2, t * 1.7)) - 0.5) * 0.16 * uVoice
+            + (noise(dir * 3.0 + vec2(t * 1.4, t * 1.1)) - 0.5) * 0.08 * uMic;
+  float R = 0.6 * (1.0 + 0.015 * sin(t * 1.3) + 0.07 * uVoice + 0.04 * uMic + wob);
+  float edge = (len - R) / R;
+  float inside = 1.0 - smoothstep(-px / R, px / R, edge);
+
+  // Intérieur : un plasma qui tourbillonne derrière un verre sombre.
+  vec2 q = p / R;
+  float z = sqrt(max(0.0, 1.0 - dot(q, q)));
+  vec3 n = vec3(q, z);
+  float spin = t * (0.12 + 0.9 * uThink);
+  float cs = cos(spin), sn = sin(spin);
+  vec2 uv = mat2(cs, -sn, sn, cs) * q * (1.15 + 0.6 * (1.0 - z));
+  float f1 = fbm(uv * 1.7 + vec2(t * 0.11, -t * 0.08) + uVoice * 0.6 * vec2(sin(t * 3.1), cos(t * 2.7)));
+  float f2 = fbm(uv * 2.5 - vec2(f1 * 2.0) + vec2(0.0, t * (0.18 + 0.5 * uThink)));
+  vec3 plasma = mix(uA, uB, smoothstep(0.3, 0.75, f2));
+  float core = 1.0 - smoothstep(0.0, 0.85, length(q));
+  float lum = 0.18 + pow(f2, 1.6) * (0.75 + 0.9 * uEnergy) + core * (0.12 + 0.55 * uVoice);
+  vec3 col = plasma * lum * (0.55 + 0.45 * z);
+
+  // Bord irisé (arc-en-ciel teinté par l'état) et reflet de verre.
+  float fres = pow(1.0 - z, 2.4);
+  float ang = atan(p.y, p.x);
+  vec3 rainbow = 0.5 + 0.45 * cos(ang + fres * 3.0 + t * 0.4 + vec3(0.0, 2.094, 4.188));
+  rainbow = mix(rainbow, uA, 0.5);
+  col += rainbow * fres * (1.0 + 0.9 * uVoice);
+  vec3 L = normalize(vec3(-0.45 + uLook.x * 0.35, 0.55 - uLook.y * 0.35, 0.75));
+  float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 38.0);
+  col += vec3(spec * 0.6);
+  col += vec3(0.08) * pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 4.0);
+
+  // Extérieur : halo, et ondes qui s'éloignent pendant l'écoute.
+  float out_ = max(edge, 0.0);
+  float halo = exp(-out_ * 5.5) * (0.28 + 0.4 * uEnergy + 0.6 * uVoice + 0.4 * uMic);
+  float ring = pow(0.5 + 0.5 * cos((out_ * 3.2 - t * 1.1) * 6.2831), 14.0);
+  float rip = ring * exp(-out_ * 3.5) * uListen * (0.35 + 0.8 * uMic) * step(0.0, edge);
+  vec3 glow = mix(uA, uB, 0.35);
+  vec3 outside = glow * (halo + rip);
+  float aOut = clamp(halo * 0.7 + rip * 0.8, 0.0, 1.0);
+
+  gl_FragColor = vec4(mix(outside, col, inside), mix(aOut, 1.0, inside));
+}
+`;
+
+// Couleurs par état (teinte principale, décalage de l'accent, vivacité).
+const ORB_STATES = {
+  idle: { accent: 27, energy: 0.38 },
+  listening: { accent: 14, energy: 0.95 },
+  thinking: { accent: 33, energy: 0.82 },
+  speaking: { accent: -20, energy: 1 },
+  error: { accent: 30, energy: 0.3 },
+};
 
 const ICON_MIC = `<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>`;
 const ICON_STOP = `<svg viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>`;
@@ -197,10 +207,7 @@ class AvatarAssistantCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._state = "idle";
     this._conversationId = null;
-    this._mouth = { open: 0, wide: 0.5 }; // valeurs lissées
     this._look = { x: 0, y: 0 };
-    this._nextBlink = performance.now() + 2500;
-    this._blinkUntil = 0;
     this._raf = null;
     this._run = null; // pipeline en cours
     this._playToken = 0;
@@ -224,6 +231,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
     this.shadowRoot.querySelector(".title").textContent = this._config.name;
     if (this._config.color) this._wrap.style.setProperty("--avatar-color", this._config.color);
+    this._orbDirty = true;
     this._form.style.display = this._config.show_text_input ? "" : "none";
     if (this._config.greeting && !this._spoken) this._setBubble(this._config.greeting);
   }
@@ -253,7 +261,7 @@ class AvatarAssistantCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-state="idle">
           <div class="title"></div>
-          <div class="stage" title="Touchez pour parler">${AVATAR_SVG}</div>
+          <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
           <div class="you"></div>
           <div class="bubble" aria-live="polite"></div>
           <div class="chips"></div>
@@ -274,11 +282,6 @@ class AvatarAssistantCard extends HTMLElement {
     this._form = $("form");
     this._input = $("input");
     this._micBtn = $("button.mic");
-    this._mouthEl = $("#mouth");
-    this._eyesEl = $(".eyes");
-    this._eyeL = $("#eyeL");
-    this._eyeR = $("#eyeR");
-    this._vuEl = $("#vu");
 
     $(".stage").addEventListener("click", () =>
       this._blockedUrl && this._state === "idle" ? this._replay() : this._toggleListen()
@@ -291,13 +294,14 @@ class AvatarAssistantCard extends HTMLElement {
       this._input.value = "";
       this._ask(text);
     });
-    // Les yeux suivent le pointeur
+    // Le reflet de l'orbe suit le pointeur
     this.shadowRoot.addEventListener("pointermove", (ev) => {
       const r = $(".stage").getBoundingClientRect();
       this._look.x = Math.max(-1, Math.min(1, (ev.clientX - (r.left + r.width / 2)) / (r.width / 1.5)));
       this._look.y = Math.max(-1, Math.min(1, (ev.clientY - (r.top + r.height / 2)) / (r.height / 1.5)));
     });
     this.shadowRoot.addEventListener("pointerleave", () => (this._look = { x: 0, y: 0 }));
+    this._initOrb();
     this._setState("idle");
   }
 
@@ -305,6 +309,7 @@ class AvatarAssistantCard extends HTMLElement {
   _setState(state, label) {
     this._state = state;
     this._wrap.dataset.state = state;
+    this._orbDirty = true;
     this._micBtn.innerHTML = state === "listening" ? ICON_STOP : ICON_MIC;
     this._micBtn.setAttribute("aria-pressed", state === "listening" ? "true" : "false");
     this._hint.textContent = label ?? STATE_LABELS[state] ?? "";
@@ -347,92 +352,167 @@ class AvatarAssistantCard extends HTMLElement {
     return offline;
   }
 
+  // ---------- Orbe ----------
+  _initOrb() {
+    const canvas = this.shadowRoot.querySelector(".stage canvas");
+    this._orbCanvas = canvas;
+    this._orb = { h: 218, s: 0.85, l: 0.6, acc: 27, energy: 0.38, voice: 0, mic: 0, think: 0, listen: 0, lx: 0, ly: 0 };
+    this._orbDirty = true;
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this._gl = null;
+    });
+    canvas.addEventListener("webglcontextrestored", () => this._initGl());
+    if (!this._initGl()) this._ctx2d = canvas.getContext("2d"); // pas de WebGL : orbe simplifiée
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.min(720, Math.round(canvas.clientWidth * dpr));
+      if (w > 0 && canvas.width !== w) canvas.width = canvas.height = w;
+    };
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
+    this._resizeOrb = resize;
+  }
+
+  _initGl() {
+    let gl = null;
+    try {
+      gl = this._orbCanvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
+    } catch (e) {}
+    if (!gl) return false;
+    const shader = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    try {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, shader(gl.VERTEX_SHADER, ORB_VERTEX));
+      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, ORB_FRAGMENT));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "aPos");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      this._u = {};
+      for (const n of ["uRes", "uTime", "uA", "uB", "uEnergy", "uVoice", "uMic", "uThink", "uListen", "uLook"])
+        this._u[n] = gl.getUniformLocation(prog, n);
+      gl.clearColor(0, 0, 0, 0);
+      this._gl = gl;
+      return true;
+    } catch (e) {
+      console.warn("avatar-assistant-card : WebGL indisponible, orbe simplifiée.", e);
+      return false;
+    }
+  }
+
+  // Couleur cible de l'orbe : celle du thème (--c) pour l'état en cours.
+  _orbTarget() {
+    const o = this._orb;
+    const hsl = cssToHsl(getComputedStyle(this._wrap).getPropertyValue("--c"));
+    if (!hsl) return;
+    [o.th, o.ts, o.tl] = hsl;
+    this._orbDirty = false;
+  }
+
+  // Niveau de la voix qui sort (bande ~150 Hz – 4 kHz), 0..1.
+  _voiceLevel() {
+    const buf = this._freqBuf;
+    this._analyser.getByteFrequencyData(buf);
+    const binHz = this._audioCtx.sampleRate / 2 / buf.length;
+    const lo = Math.floor(150 / binHz);
+    const mid = Math.floor(1000 / binHz);
+    const hi = Math.floor(4000 / binHz);
+    let low = 0, high = 0;
+    for (let i = lo; i < mid; i++) low += buf[i];
+    for (let i = mid; i < hi; i++) high += buf[i];
+    low /= (mid - lo) * 255;
+    high /= (hi - mid) * 255;
+    return Math.max(0, Math.min(1, (low * 0.7 + high * 0.6 - 0.06) * 3.2));
+  }
+
   // ---------- Boucle d'animation ----------
   _tick(t) {
     this._raf = requestAnimationFrame((tt) => this._tick(tt));
-    if (!this._mouthEl) return;
+    const o = this._orb;
+    if (!o || document.hidden) return;
+    if (this._orbDirty && this.isConnected) this._orbTarget();
 
-    // Lèvres : amplitude et "forme" mesurées sur la voix en cours de lecture
-    let targetOpen = 0;
-    let targetWide = 0.5;
-    if (this._state === "speaking" && this._analysing) {
-      const buf = this._freqBuf;
-      this._analyser.getByteFrequencyData(buf);
-      // Énergie dans la bande de la voix (~150 Hz – 4 kHz)
-      const binHz = this._audioCtx.sampleRate / 2 / buf.length;
-      const lo = Math.floor(150 / binHz);
-      const mid = Math.floor(1000 / binHz);
-      const hi = Math.floor(4000 / binHz);
-      let low = 0, high = 0;
-      for (let i = lo; i < mid; i++) low += buf[i];
-      for (let i = mid; i < hi; i++) high += buf[i];
-      low /= (mid - lo) * 255;
-      high /= (hi - mid) * 255;
-      const energy = low * 0.7 + high * 0.6;
-      targetOpen = Math.max(0, Math.min(1, (energy - 0.06) * 3.2));
-      // Plus d'aigus => bouche plus étirée ("i", "é") ; plus de graves => plus ronde ("o", "ou")
-      targetWide = Math.max(0, Math.min(1, 0.35 + (high - low * 0.6) * 2.2));
-    } else if (this._state === "speaking") {
-      // Pas d'analyse possible : mouvement de parole simulé
-      targetOpen = 0.35 + 0.35 * Math.abs(Math.sin(t / 95)) * Math.abs(Math.sin(t / 233));
-    } else if (this._state === "thinking") {
-      targetOpen = 0.05;
-      targetWide = 0.2;
-    } else if (this._state === "listening") {
-      targetOpen = 0.12;
-      targetWide = 0.3;
-    }
-    const k = targetOpen > this._mouth.open ? 0.55 : 0.25; // ouverture rapide, fermeture plus douce
-    this._mouth.open += (targetOpen - this._mouth.open) * k;
-    this._mouth.wide += (targetWide - this._mouth.wide) * 0.2;
-    this._drawMouth();
-
-    // Regard
-    let lx = this._look.x, ly = this._look.y;
-    if (this._state === "thinking") {
-      lx = 0.6 * Math.cos(t / 400);
-      ly = -0.6 + 0.2 * Math.sin(t / 400);
-    } else if (this._state === "listening") {
-      ly = Math.min(ly, -0.15);
-    }
-    this._eyesEl.setAttribute("transform", `translate(${(lx * 9).toFixed(2)} ${(ly * 7).toFixed(2)})`);
-
-    // Clignement des yeux
-    if (t > this._nextBlink) {
-      this._blinkUntil = t + 140;
-      this._nextBlink = t + 2200 + Math.random() * 3800;
-    }
-    let ry = 17;
-    if (t < this._blinkUntil) ry = 2;
-    else if (this._state === "speaking") ry = 15 + 2 * Math.sin(t / 300);
-    else if (this._state === "listening") ry = 19;
-    this._eyeL.setAttribute("ry", ry);
-    this._eyeR.setAttribute("ry", ry);
-
-    // Vu-mètre du micro : grossit quand on parle
+    let voice = 0;
+    if (this._state === "speaking")
+      voice = this._analysing
+        ? this._voiceLevel()
+        : 0.35 + 0.35 * Math.abs(Math.sin(t / 95)) * Math.abs(Math.sin(t / 233)); // pas d'analyse : parole simulée
+    o.voice += (voice - o.voice) * (voice > o.voice ? 0.5 : 0.18);
     this._micLevel = (this._micLevel || 0) * 0.9;
-    this._vuEl.setAttribute("r", (100 + Math.min(1, this._micLevel) * 34).toFixed(1));
+    o.mic += (Math.min(1, this._micLevel) - o.mic) * 0.3;
+
+    const st = ORB_STATES[this._state] || ORB_STATES.idle;
+    const k = 0.06;
+    o.energy += (st.energy - o.energy) * k;
+    o.acc += (st.accent - o.acc) * k;
+    o.think += ((this._state === "thinking" ? 1 : 0) - o.think) * k;
+    o.listen += ((this._state === "listening" ? 1 : 0) - o.listen) * k;
+    if (o.th !== undefined) {
+      o.h += ((((o.th - o.h) % 360) + 540) % 360 - 180) * k; // par le plus court chemin
+      o.s += (o.ts - o.s) * k;
+      o.l += (o.tl - o.l) * k;
+    }
+    o.lx += (this._look.x - o.lx) * 0.08;
+    o.ly += (this._look.y - o.ly) * 0.08;
+    this._drawOrb(t / 1000);
   }
 
-  _drawMouth() {
-    const o = this._mouth.open;
-    const w = 22 + this._mouth.wide * 16 - o * 4; // demi-largeur
-    const cx = 150, cy = 188;
-    const smile = this._state === "error" ? -5 : 5;
-    if (o < 0.04) {
-      // bouche fermée : un sourire
-      this._mouthEl.setAttribute(
-        "d",
-        `M ${cx - w} ${cy} Q ${cx} ${cy + smile * 2.2} ${cx + w} ${cy} Q ${cx} ${cy + smile * 2.2 + 3} ${cx - w} ${cy} Z`
-      );
+  _drawOrb(time) {
+    const canvas = this._orbCanvas;
+    if (!canvas.width) this._resizeOrb();
+    const w = canvas.width;
+    if (!w) return;
+    const o = this._orb;
+    const a = hslToRgb(o.h, o.s, o.l);
+    const b = hslToRgb(o.h + o.acc, Math.min(1, o.s + 0.1), o.l * 0.92);
+    const gl = this._gl;
+    if (gl) {
+      const u = this._u;
+      gl.viewport(0, 0, w, w);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform2f(u.uRes, w, w);
+      gl.uniform1f(u.uTime, time % 3600);
+      gl.uniform3fv(u.uA, a);
+      gl.uniform3fv(u.uB, b);
+      gl.uniform1f(u.uEnergy, o.energy);
+      gl.uniform1f(u.uVoice, o.voice);
+      gl.uniform1f(u.uMic, o.mic);
+      gl.uniform1f(u.uThink, o.think);
+      gl.uniform1f(u.uListen, o.listen);
+      gl.uniform2f(u.uLook, o.lx, o.ly);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return;
     }
-    const top = cy - 2 - o * 6;
-    const bottom = cy + 4 + o * 22;
-    this._mouthEl.setAttribute(
-      "d",
-      `M ${cx - w} ${cy} Q ${cx} ${top} ${cx + w} ${cy} Q ${cx + w * 0.9} ${bottom} ${cx} ${bottom} Q ${cx - w * 0.9} ${bottom} ${cx - w} ${cy} Z`
-    );
+    const c = this._ctx2d;
+    if (!c) return;
+    const rgb = (v, al) => `rgba(${v.map((x) => Math.round(x * 255)).join(",")},${al})`;
+    const R = w * 0.3 * (1 + 0.015 * Math.sin(time * 1.3) + 0.07 * o.voice + 0.04 * o.mic);
+    const cx = w / 2;
+    c.clearRect(0, 0, w, w);
+    const halo = c.createRadialGradient(cx, cx, R * 0.9, cx, cx, R * 1.7);
+    halo.addColorStop(0, rgb(a, 0.35 + 0.3 * o.energy + 0.4 * o.voice));
+    halo.addColorStop(1, rgb(a, 0));
+    c.fillStyle = halo;
+    c.fillRect(0, 0, w, w);
+    const body = c.createRadialGradient(cx - R * 0.35, cx - R * 0.4, R * 0.05, cx, cx, R);
+    body.addColorStop(0, "rgba(255,255,255,0.75)");
+    body.addColorStop(0.25, rgb(b, 1));
+    body.addColorStop(0.8, rgb(a.map((x) => x * 0.45), 1));
+    body.addColorStop(1, rgb(a, 1));
+    c.fillStyle = body;
+    c.beginPath();
+    c.arc(cx, cx, R, 0, Math.PI * 2);
+    c.fill();
   }
 
   // ---------- Audio ----------
@@ -488,7 +568,7 @@ class AvatarAssistantCard extends HTMLElement {
     return new Promise((resolve) => {
       const audio = new Audio(abs.href);
       this._audio = audio;
-      this._analysing = false; // la bouche utilisera l'animation simulée
+      this._analysing = false; // l'orbe simulera la parole
       audio.onended = () => resolve(true);
       audio.onerror = () => resolve(false);
       audio.play().catch(() => resolve(false));
@@ -721,7 +801,6 @@ class AvatarAssistantCard extends HTMLElement {
             `${speech || ""}\n⚠ En réalité, ${offline.join(", ")} ne répond pas (appareil hors ligne) : rien n'a changé.`
           );
         }
-        this._wrap.classList.toggle("happy", resp.response_type === "action_done" && !offline.length);
         break;
       }
       case "tts-end":
@@ -801,6 +880,32 @@ class AvatarAssistantCard extends HTMLElement {
     this._stopMic();
     this._stopPlayback();
   }
+}
+
+// ---------- Couleurs ----------
+let colorCtx = null;
+function cssToHsl(css) {
+  css = (css || "").trim();
+  if (!css) return null;
+  colorCtx = colorCtx || document.createElement("canvas").getContext("2d");
+  colorCtx.fillStyle = "#000";
+  colorCtx.fillStyle = css; // le navigateur normalise : #rrggbb ou rgba(...)
+  const v = colorCtx.fillStyle;
+  let r, g, b;
+  if (v[0] === "#") [r, g, b] = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16) / 255);
+  else [r, g, b] = (v.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map((x) => +x / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  return [0, 8, 4].map((n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
 }
 
 if (!customElements.get("avatar-assistant-card")) {

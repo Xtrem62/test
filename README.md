@@ -10,18 +10,22 @@ Elle s'appuie sur un **pipeline Assist** de Home Assistant : la reconnaissance v
 (OpenAI, Assist local…), les actions et la voix sont gérés par HA. Aucune clé d'API dans le navigateur.
 
 ```
-micro ──► STT ──► agent de conversation ──► actions HA ──► TTS ──► avatar (lèvres synchronisées)
+micro ──► STT ──► agent de conversation ──► actions HA ──► TTS ──► orbe (pulse avec la voix)
 ```
 
 ## Les états de l'avatar
 
 | État | Couleur | Animation |
 |------|---------|-----------|
-| Repos | cyan | lévitation, respiration, clignement, les yeux suivent le pointeur |
-| Écoute | vert | ondes autour de la tête, regard vers le haut |
-| Réflexion | violet | halo qui tourne vite, yeux qui cherchent, points « … » |
-| Parole | cyan | bouche synchronisée sur l'audio (ouverture et forme selon les fréquences) |
-| Erreur | rouge | moue, message d'erreur, retour au repos après 4 s |
+| Repos | bleu | l'orbe respire doucement, le reflet suit le doigt ou la souris |
+| Écoute | turquoise | ondes qui s'éloignent, l'orbe grossit avec votre voix |
+| Réflexion | violet | le plasma intérieur tourbillonne vite |
+| Parole | orange | l'orbe pulse et ondule au rythme de la voix (analyse audio) |
+| Erreur | rouge | message d'erreur, retour au repos après 4 s |
+
+L'orbe est dessinée en WebGL. Sans WebGL, une orbe simplifiée la remplace.
+Les couleurs se changent avec `color` (repos) ou les variables CSS `--avatar-listen-color`,
+`--avatar-think-color`, `--avatar-speak-color` et `--avatar-error-color` (par exemple avec card-mod).
 
 ## Installation
 
@@ -45,7 +49,7 @@ name: EDITH
 | `continue_conversation` | `true` | Ré-écoute automatiquement si l'agent pose une question |
 | `show_text_input` | `true` | Affiche le champ de saisie |
 | `greeting` | — | Phrase affichée au démarrage |
-| `color` | `#31d0ff` | Couleur principale de l'avatar |
+| `color` | `#4f8cff` | Couleur de l'orbe au repos |
 
 Exemple complet :
 
