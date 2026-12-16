@@ -71,6 +71,7 @@ views:
 | `fullscreen` | `false` | Occupe tout l'écran : à mettre dans une vue de type **Panneau** |
 | `wake_word` | `false` | Veille : écoute en continu le mot d'activation du pipeline (ex. « Hey Jarvis »). Touchez l'orbe une fois pour l'activer |
 | `wake_sound` | `true` | Petit bip quand le mot d'activation est entendu |
+| `silence_seconds` | `1.4` | Après le mot d'activation : silence (en secondes) qui marque la fin de la phrase. Augmentez si la phrase est coupée |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
@@ -125,3 +126,8 @@ sur le réseau local) ; le moteur de mot d'activation du pipeline (openWakeWord)
 part vers la reconnaissance vocale avant le mot d'activation. Choisissez le mot dans les réglages du pipeline
 Assist (Okay Nabu, Hey Jarvis, Hey Mycroft, Alexa, Hey Rhasspy). La veille s'arrête quand la page est cachée
 (écran éteint, autre app) et reprend au retour ; si le navigateur exige un toucher, l'orbe le demande.
+
+Après le mot d'activation, c'est la carte qui décide de la fin de la phrase (et non la détection de voix de
+Home Assistant, qui coupe après 0,7 s de silence) : elle apprend le bruit de fond de la pièce pendant la
+veille, attend que vous parliez (jusqu'à 7 s), puis s'arrête après `silence_seconds` de silence (20 s au plus).
+Le son est filtré avant d'être ramené à 16 kHz, ce qui aide openWakeWord à reconnaître le mot.

@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.2.0";
+const CARD_VERSION = "2.3.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -26,6 +26,24 @@ class AvatarRecorder extends AudioWorkletProcessor {
   constructor() {
     super();
     this.step = Math.max(1, sampleRate / ${MIC_RATE});
+    // Filtre passe-bas (anti-repliement) avant de descendre en 16 kHz : sans lui, les aigus
+    // du micro se replient en bruit dans la bande de la voix.
+    this.taps = null;
+    if (this.step > 1.05) {
+      const N = 31, M = (N - 1) / 2, fc = 7200 / sampleRate;
+      const h = new Float32Array(N);
+      let sum = 0;
+      for (let k = 0; k < N; k++) {
+        const x = k - M;
+        const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+        h[k] = sinc * (0.54 - 0.46 * Math.cos((2 * Math.PI * k) / (N - 1)));
+        sum += h[k];
+      }
+      for (let k = 0; k < N; k++) h[k] /= sum;
+      this.taps = h;
+      this.hist = new Float32Array(N);
+      this.hi = 0;
+    }
     this.pos = 0; // position de lecture ; -1 = dernier échantillon du bloc précédent
     this.last = 0;
     this.buf = new Int16Array(1024); // 64 ms à 16 kHz
@@ -40,9 +58,23 @@ class AvatarRecorder extends AudioWorkletProcessor {
       this.n = 0;
     }
   }
+  filter(block) {
+    const h = this.taps;
+    if (!h) return block;
+    const N = h.length, hist = this.hist, out = new Float32Array(block.length);
+    for (let n = 0; n < block.length; n++) {
+      hist[this.hi] = block[n];
+      let acc = 0;
+      for (let k = 0, j = this.hi; k < N; k++, j = j === 0 ? N - 1 : j - 1) acc += h[k] * hist[j];
+      this.hi = this.hi === N - 1 ? 0 : this.hi + 1;
+      out[n] = acc;
+    }
+    return out;
+  }
   process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch && ch.length) {
+    const raw = inputs[0] && inputs[0][0];
+    if (raw && raw.length) {
+      const ch = this.filter(raw);
       let p = this.pos;
       for (; p < ch.length - 1; p += this.step) {
         const i = Math.floor(p);
@@ -317,6 +349,7 @@ class AvatarAssistantCard extends HTMLElement {
       greeting: null,
       wake_word: false, // veille : écoute le mot d'activation du pipeline (ex. « Hey Jarvis »)
       wake_sound: true, // petit bip quand le mot d'activation est entendu
+      silence_seconds: 1.4, // après le mot d'activation : silence qui termine la phrase
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -950,15 +983,57 @@ class AvatarAssistantCard extends HTMLElement {
       }
       while (pending.length) this._sendChunk(run.handlerId, pending.shift());
       this._sendChunk(run.handlerId, pcm);
+      if (run.wake) this._endpoint(run, rms); // après l'envoi : ce bloc fait partie de la phrase
     };
     this._mic = mic;
     if (wake) {
       // La veille dure jusqu'au mot d'activation (relancée chaque heure par sécurité).
-      this._startRun({ start_stage: "wake_word", input: { sample_rate: sampleRate, timeout: 3600 }, timeout: 3600 });
+      // no_vad : c'est la carte qui décide de la fin de la phrase (voir _endpoint).
+      this._startRun({
+        start_stage: "wake_word",
+        input: { sample_rate: sampleRate, timeout: 3600, no_vad: true },
+        timeout: 3600,
+      });
       return;
     }
     this._startRun({ start_stage: "stt", input: { sample_rate: sampleRate } });
     this._micCheckStart(mic);
+  }
+
+  // Fin de phrase après le mot d'activation. Le détecteur de Home Assistant coupe après
+  // 0,7 s de silence, souvent pendant la pause qui suit « Hey Jarvis » : ici on attend que la
+  // personne parle, on ignore la fin du mot d'activation, puis on coupe après silence_seconds.
+  _endpoint(run, rms) {
+    const chunk = 1024 / MIC_RATE; // 64 ms
+    if (!run.woke) {
+      // Pendant la veille : niveau du bruit de fond de la pièce.
+      if (run.floor == null) run.floor = rms;
+      else if (rms < run.floor * 2.5) run.floor = run.floor * 0.97 + rms * 0.03;
+      return;
+    }
+    if (run.audioEnded) return;
+    const ep = run.ep || (run.ep = { t: 0, speech: 0, silence: 0, started: false });
+    ep.t += chunk;
+    if (ep.t < 0.35) return; // fin du mot d'activation
+    const thr = Math.max(0.01, (run.floor || 0) * 3);
+    if (rms > thr) {
+      ep.speech += chunk;
+      ep.silence = 0;
+      if (ep.speech >= 0.2) ep.started = true;
+    } else {
+      ep.silence += chunk;
+      if (!ep.started) ep.speech = 0;
+    }
+    if (!ep.started && ep.t >= 7) {
+      // Personne n'a parlé après le mot d'activation : retour en veille.
+      run.audioEnded = true;
+      this._stopAll();
+      this._setState("idle", "Je n'ai rien entendu");
+      this._scheduleWake(1200);
+    } else if ((ep.started && ep.silence >= this._config.silence_seconds) || ep.t >= 20) {
+      this._endAudioStream();
+      this._setState("thinking");
+    }
   }
 
   // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
