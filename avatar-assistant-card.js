@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.1.0";
+const CARD_VERSION = "2.1.1";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -70,12 +70,12 @@ const STYLE = `
   /* Plein écran (fullscreen: true), pour une vue de type panneau */
   :host([fullscreen]) { height: 100%; }
   :host([fullscreen]) ha-card {
-    height: 100%; border: none; border-radius: 0; box-shadow: none;
+    height: 100%; border: none; border-radius: 0; box-shadow: none; background: none;
     min-height: calc(100vh - var(--header-height, 56px));
     min-height: calc(100dvh - var(--header-height, 56px) - env(safe-area-inset-top, 0px));
   }
   :host([fullscreen]) .wrap { box-sizing: border-box; height: 100%; min-height: inherit; justify-content: center;
-    gap: 14px; padding: 24px 20px 16px; }
+    gap: 14px; padding: 24px 20px 16px; background: none; }
   :host([fullscreen]) .stage { width: min(78vw, var(--avatar-size, 52vh)); }
   :host([fullscreen]) .title { font-size: 1.5em; }
   :host([fullscreen]) .bubble { font-size: 1.25em; max-width: 760px; }
