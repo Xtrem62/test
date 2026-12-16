@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.1.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -66,6 +66,21 @@ const STYLE = `
   .stage { position: relative; width: min(100%, var(--avatar-size, 260px)); aspect-ratio: 1; cursor: pointer;
            -webkit-tap-highlight-color: transparent; }
   .stage canvas { position: absolute; inset: -14%; width: 128%; height: 128%; display: block; pointer-events: none; }
+
+  /* Plein écran (fullscreen: true), pour une vue de type panneau */
+  :host([fullscreen]) { height: 100%; }
+  :host([fullscreen]) ha-card {
+    height: 100%; border: none; border-radius: 0; box-shadow: none;
+    min-height: calc(100vh - var(--header-height, 56px));
+    min-height: calc(100dvh - var(--header-height, 56px) - env(safe-area-inset-top, 0px));
+  }
+  :host([fullscreen]) .wrap { box-sizing: border-box; height: 100%; min-height: inherit; justify-content: center;
+    gap: 14px; padding: 24px 20px 16px; }
+  :host([fullscreen]) .stage { width: min(78vw, var(--avatar-size, 52vh)); }
+  :host([fullscreen]) .title { font-size: 1.5em; }
+  :host([fullscreen]) .bubble { font-size: 1.25em; max-width: 760px; }
+  :host([fullscreen]) .you { font-size: 1em; }
+  :host([fullscreen]) .controls { max-width: 640px; }
 
   .bubble {
     min-height: 1.4em; max-width: 100%; text-align: center; color: var(--primary-text-color);
@@ -191,7 +206,10 @@ void main() {
   float rip = ring * exp(-out_ * 3.5) * uListen * (0.35 + 0.8 * uMic) * step(0.0, edge);
   vec3 glow = mix(uA, uB, 0.35);
   vec3 outside = glow * (halo + rip);
-  float aOut = clamp(halo * 0.7 + rip * 0.8, 0.0, 1.0);
+  // Tout s'éteint avant le bord du dessin : pas de carré visible sur fond sombre.
+  float border = 1.0 - smoothstep(0.72, 0.98, max(abs(p.x), abs(p.y)));
+  outside *= border;
+  float aOut = clamp((halo * 0.7 + rip * 0.8) * border, 0.0, 1.0);
 
   gl_FragColor = vec4(mix(outside, col, inside), mix(aOut, 1.0, inside));
 }
@@ -231,6 +249,7 @@ void main() {
   gl_PointSize = uSize * (0.6 + 1.6 * fract(seed * 7.31)) * (1.0 + 0.4 * uVoice);
   vec3 col = mix(uA, uB, fract(seed * 13.7)) * 0.8 + 0.3;
   float a = fade * twinkle * (0.4 + 0.4 * uEnergy + 0.5 * uVoice + 0.3 * uMic);
+  a *= 1.0 - smoothstep(0.78, 0.98, max(abs(p.x), abs(p.y)));
   vCol = vec4(col * a, a);
 }
 `;
@@ -287,6 +306,8 @@ class AvatarAssistantCard extends HTMLElement {
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
     this.shadowRoot.querySelector(".title").textContent = this._config.name;
     if (this._config.color) this._wrap.style.setProperty("--avatar-color", this._config.color);
+    if (this._config.size) this._wrap.style.setProperty("--avatar-size", this._config.size);
+    this.toggleAttribute("fullscreen", !!this._config.fullscreen);
     this._orbDirty = true;
     this._form.style.display = this._config.show_text_input ? "" : "none";
     if (this._config.greeting && !this._spoken) this._setBubble(this._config.greeting);
@@ -422,7 +443,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (!this._initGl()) this._ctx2d = canvas.getContext("2d"); // pas de WebGL : orbe simplifiée
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.min(720, Math.round(canvas.clientWidth * dpr));
+      const w = Math.min(900, Math.round(canvas.clientWidth * dpr));
       if (w > 0 && canvas.width !== w) canvas.width = canvas.height = w;
     };
     if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);

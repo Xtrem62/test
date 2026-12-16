@@ -40,6 +40,22 @@ type: custom:avatar-assistant-card
 name: EDITH
 ```
 
+
+### Assistant en plein écran
+
+Créez un tableau de bord avec une vue de type **Panneau** (une seule carte, sur toute la page) :
+
+```yaml
+views:
+  - title: EDITH
+    path: edith
+    type: panel
+    cards:
+      - type: custom:avatar-assistant-card
+        name: EDITH
+        fullscreen: true
+```
+
 ## Options
 
 | Option | Défaut | Rôle |
@@ -51,6 +67,8 @@ name: EDITH
 | `show_text_input` | `true` | Affiche le champ de saisie |
 | `greeting` | — | Phrase affichée au démarrage |
 | `color` | `#4f8cff` | Couleur de l'orbe au repos |
+| `fullscreen` | `false` | Occupe tout l'écran : à mettre dans une vue de type **Panneau** |
+| `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
 
