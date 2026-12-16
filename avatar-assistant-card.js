@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.3.0";
+const CARD_VERSION = "2.4.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -107,7 +107,29 @@ const STYLE = `
   .wrap[data-state="thinking"]  { --c: var(--avatar-think-color, #a45cff); }
   .wrap[data-state="speaking"]  { --c: var(--avatar-speak-color, #ff8a3d); }
   .wrap[data-state="error"]     { --c: var(--avatar-error-color, #ff4d6a); }
-  .title { font-size: 1.1em; font-weight: 500; color: var(--primary-text-color); letter-spacing: .04em; }
+  /* Titre : lettres espacées, reflet lumineux qui passe, deux traits qui prennent la couleur de l'orbe */
+  .title { position: relative; z-index: 1; display: flex; align-items: center; gap: .9em; font-size: 1.05em; line-height: 1.4; }
+  .title .tt {
+    font-weight: 300; text-transform: uppercase; letter-spacing: .5em; margin-right: -.5em;
+    --tc: var(--primary-text-color, #e8eaf0);
+    color: var(--tc);
+    background: linear-gradient(100deg, var(--tc) 0%, var(--tc) 42%,
+      color-mix(in srgb, var(--c) 60%, #fff) 50%, var(--tc) 58%, var(--tc) 100%);
+    background-size: 300% 100%; background-position: 100% 0;
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 7px color-mix(in srgb, var(--c) 55%, transparent));
+    animation: title-sheen 6s ease-in-out infinite;
+  }
+  .title .tl { position: relative; width: 2.6em; height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 85%, transparent)); }
+  .title .tl::after { content: ""; position: absolute; right: -3px; top: -2px; width: 5px; height: 5px;
+    border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c), 0 0 2px #fff; }
+  .title .tl.r { transform: scaleX(-1); }
+  .title .tl, .title .tl::after { transition: background .6s, box-shadow .6s; }
+  .wrap:not([data-state="idle"]) .title .tl::after { animation: title-dot 1.2s ease-in-out infinite; }
+  @keyframes title-sheen { 0% { background-position: 100% 0; } 55%, 100% { background-position: 0 0; } }
+  @keyframes title-dot { 50% { opacity: .35; transform: scale(.7); } }
+  @media (prefers-reduced-motion: reduce) { .title .tt, .title .tl::after { animation: none !important; } }
 
   .stage { position: relative; width: min(100%, var(--avatar-size, 260px)); aspect-ratio: 1; cursor: pointer;
            -webkit-tap-highlight-color: transparent; }
@@ -123,7 +145,7 @@ const STYLE = `
   :host([fullscreen]) .wrap { box-sizing: border-box; height: 100%; min-height: inherit; justify-content: center;
     gap: 14px; padding: 24px 20px 16px; background: none; }
   :host([fullscreen]) .stage { width: min(78vw, var(--avatar-size, 52vh)); }
-  :host([fullscreen]) .title { font-size: 1.5em; }
+  :host([fullscreen]) .title { font-size: 1.6em; margin-bottom: .2em; }
   :host([fullscreen]) .bubble { font-size: 1.25em; max-width: 760px; }
   :host([fullscreen]) .you { font-size: 1em; }
   :host([fullscreen]) .controls { max-width: 640px; }
@@ -353,7 +375,7 @@ class AvatarAssistantCard extends HTMLElement {
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
-    this.shadowRoot.querySelector(".title").textContent = this._config.name;
+    this.shadowRoot.querySelector(".title .tt").textContent = this._config.name;
     if (this._config.color) this._wrap.style.setProperty("--avatar-color", this._config.color);
     if (this._config.size) this._wrap.style.setProperty("--avatar-size", this._config.size);
     this.toggleAttribute("fullscreen", !!this._config.fullscreen);
@@ -396,7 +418,7 @@ class AvatarAssistantCard extends HTMLElement {
       <style>${STYLE}</style>
       <ha-card>
         <div class="wrap" data-state="idle">
-          <div class="title"></div>
+          <div class="title"><span class="tl"></span><span class="tt"></span><span class="tl r"></span></div>
           <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
           <div class="you"></div>
           <div class="bubble" aria-live="polite"></div>
