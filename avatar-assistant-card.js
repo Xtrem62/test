@@ -8,7 +8,7 @@
  * La carte se charge de l'avatar, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.2.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -203,6 +203,7 @@ class AvatarAssistantCard extends HTMLElement {
     this._blinkUntil = 0;
     this._raf = null;
     this._run = null; // pipeline en cours
+    this._playToken = 0;
   }
 
   // ---------- API Lovelace ----------
@@ -279,7 +280,9 @@ class AvatarAssistantCard extends HTMLElement {
     this._eyeR = $("#eyeR");
     this._vuEl = $("#vu");
 
-    $(".stage").addEventListener("click", () => this._toggleListen());
+    $(".stage").addEventListener("click", () =>
+      this._blockedUrl && this._state === "idle" ? this._replay() : this._toggleListen()
+    );
     this._micBtn.addEventListener("click", () => this._toggleListen());
     this._form.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -446,30 +449,70 @@ class AvatarAssistantCard extends HTMLElement {
     return this._audioCtx;
   }
 
-  _play(url) {
-    return new Promise((resolve) => {
-      this._stopPlayback();
-      const audio = new Audio();
-      const abs = new URL(url, window.location.href);
-      audio.src = abs.href;
-      this._audio = audio;
-      this._analysing = false;
-      // On n'analyse que l'audio servi par HA lui-même : une autre origine sans CORS serait muette.
-      if (abs.origin === window.location.origin) {
-        try {
-          const ctx = this._ensureAudioCtx();
-          ctx.createMediaElementSource(audio).connect(this._analyser);
-          this._analysing = true;
-        } catch (e) {
-          // L'audio reste audible ; la bouche utilisera l'animation simulée.
+  // Joue la réponse et renvoie false si le navigateur l'a bloquée.
+  // La voix passe par le contexte audio, réveillé quand on touche l'avatar : il reste
+  // ouvert ensuite, alors que l'app Android bloque un élément <audio> lancé plus de
+  // ~5 s après le dernier toucher (le temps de parler puis d'attendre la réponse).
+  async _play(url) {
+    this._stopPlayback();
+    const token = ++this._playToken;
+    const abs = new URL(url, window.location.href);
+    // Une autre origine sans CORS serait muette dans le contexte audio : lecture classique.
+    if (abs.origin === window.location.origin) {
+      try {
+        const ctx = this._ensureAudioCtx();
+        if (ctx.state !== "running") {
+          // Hors d'un toucher, resume() peut ne jamais répondre : on n'attend pas plus de 300 ms.
+          await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
         }
+        if (ctx.state === "running") {
+          const res = await fetch(abs.href);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+          if (token !== this._playToken) return true; // interrompu entre-temps
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(this._analyser);
+          this._bufferSrc = src;
+          this._analysing = true;
+          await new Promise((resolve) => {
+            src.onended = resolve;
+            src.start();
+          });
+          return true;
+        }
+      } catch (e) {
+        if (token !== this._playToken) return true;
       }
-      audio.onended = audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
+    }
+    return new Promise((resolve) => {
+      const audio = new Audio(abs.href);
+      this._audio = audio;
+      this._analysing = false; // la bouche utilisera l'animation simulée
+      audio.onended = () => resolve(true);
+      audio.onerror = () => resolve(false);
+      audio.play().catch(() => resolve(false));
     });
   }
 
+  // Rejoue une réponse que le navigateur avait bloquée (appelé depuis un toucher).
+  async _replay() {
+    const url = this._blockedUrl;
+    this._blockedUrl = null;
+    this._ensureAudioCtx();
+    this._setState("speaking");
+    const ok = await this._play(url);
+    if (this._state === "speaking") this._setState("idle", ok ? undefined : "🔇 Le son est bloqué par l'appareil");
+  }
+
   _stopPlayback() {
+    this._playToken = (this._playToken || 0) + 1;
+    if (this._bufferSrc) {
+      try {
+        this._bufferSrc.stop();
+      } catch (e) {}
+      this._bufferSrc = null;
+    }
     if (this._audio) {
       this._audio.pause();
       this._audio.src = "";
@@ -550,6 +593,7 @@ class AvatarAssistantCard extends HTMLElement {
 
   async _listen() {
     this._stopAll();
+    this._blockedUrl = null;
     this._you.textContent = "";
     this._setBubble("");
     this._setChips(null);
@@ -601,6 +645,7 @@ class AvatarAssistantCard extends HTMLElement {
 
   _ask(text) {
     this._stopAll();
+    this._blockedUrl = null;
     this._ensureAudioCtx(); // déverrouille l'audio pendant le geste utilisateur
     this._you.textContent = `« ${text} »`;
     this._setBubble("");
@@ -704,8 +749,16 @@ class AvatarAssistantCard extends HTMLElement {
   async _speak(run, url) {
     run.played = true;
     this._setState("speaking");
-    await this._play(url);
-    if (this._run === run) this._finish(run);
+    const ok = await this._play(url);
+    if (this._run !== run) return;
+    if (!ok) {
+      // Son refusé par l'appareil : on garde la réponse pour la rejouer au prochain toucher.
+      this._run = null;
+      this._blockedUrl = url;
+      this._setState("idle", "🔇 Touchez l'avatar pour entendre la réponse");
+      return;
+    }
+    this._finish(run);
   }
 
   _finish(run) {
