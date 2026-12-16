@@ -1,9 +1,9 @@
 # Avatar assistant pour Home Assistant
 
-Une carte Lovelace avec un **avatar animé** qui :
+Une carte Lovelace avec une **orbe animée** qui :
 
-- **vous écoute** (touchez l'avatar ou le micro, ou écrivez) ;
-- **répond à voix haute** et bouge les lèvres au rythme de sa voix ;
+- **vous écoute** (touchez l'orbe ou le micro, ou écrivez) ;
+- **répond à voix haute** et pulse au rythme de sa voix ;
 - **agit sur la maison** (lumières, volets, clim…) et affiche ce qu'il a fait (✓ Lampe colonne).
 
 Elle s'appuie sur un **pipeline Assist** de Home Assistant : la reconnaissance vocale, l'agent
