@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.4.0";
+const CARD_VERSION = "2.5.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -372,6 +372,7 @@ class AvatarAssistantCard extends HTMLElement {
       wake_word: false, // veille : écoute le mot d'activation du pipeline (ex. « Hey Jarvis »)
       wake_sound: true, // petit bip quand le mot d'activation est entendu
       silence_seconds: 1.4, // après le mot d'activation : silence qui termine la phrase
+      keep_screen_on: false, // tablette murale : empêche l'écran de s'éteindre (si le navigateur le permet)
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -387,7 +388,48 @@ class AvatarAssistantCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this._watchConnection();
     if (first && this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
+    if (first) this._keepAwake();
+  }
+
+  // Tablette murale : après une coupure Wi-Fi ou un redémarrage de Home Assistant, la veille
+  // en cours est morte avec l'ancienne connexion. On la relance dès que la connexion revient.
+  _watchConnection() {
+    const conn = this._hass?.connection;
+    if (!conn || conn === this._conn || !this.isConnected || typeof conn.addEventListener !== "function") return;
+    this._unwatchConnection();
+    this._conn = conn;
+    this._onConnLost = () => {
+      if (!this._run) return;
+      this._stopAll();
+      this._stopPlayback();
+      this._setState("idle", "Connexion perdue, je reviens…");
+    };
+    this._onConnReady = () => {
+      if (this._run) this._stopAll();
+      if (this._state !== "idle") this._setState("idle");
+      this._scheduleWake(1000);
+    };
+    conn.addEventListener("disconnected", this._onConnLost);
+    conn.addEventListener("ready", this._onConnReady);
+  }
+
+  _unwatchConnection() {
+    if (!this._conn) return;
+    this._conn.removeEventListener?.("disconnected", this._onConnLost);
+    this._conn.removeEventListener?.("ready", this._onConnReady);
+    this._conn = null;
+  }
+
+  // Garder l'écran allumé (API Wake Lock). Le verrou saute quand la page est cachée :
+  // il est redemandé au retour. Sans prise en charge, on ne fait rien.
+  async _keepAwake() {
+    if (!this._config?.keep_screen_on || !navigator.wakeLock || document.hidden || this._wakeLock) return;
+    try {
+      this._wakeLock = await navigator.wakeLock.request("screen");
+      this._wakeLock.addEventListener("release", () => (this._wakeLock = null));
+    } catch (e) {}
   }
 
   getCardSize() {
@@ -397,9 +439,15 @@ class AvatarAssistantCard extends HTMLElement {
   connectedCallback() {
     if (!this._raf) this._raf = requestAnimationFrame((t) => this._tick(t));
     if (!this._onVisibility) {
-      this._onVisibility = () => (document.hidden ? this._pauseWake() : this._resumeWake());
+      this._onVisibility = () => {
+        if (document.hidden) return this._pauseWake();
+        this._keepAwake();
+        this._resumeWake();
+      };
       document.addEventListener("visibilitychange", this._onVisibility);
     }
+    this._watchConnection();
+    this._keepAwake();
     if (this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
   }
 
@@ -408,6 +456,9 @@ class AvatarAssistantCard extends HTMLElement {
     this._raf = null;
     if (this._onVisibility) document.removeEventListener("visibilitychange", this._onVisibility);
     this._onVisibility = null;
+    this._unwatchConnection();
+    this._wakeLock?.release().catch(() => {});
+    this._wakeLock = null;
     clearTimeout(this._wakeTimer);
     this._stopAll();
   }
@@ -635,6 +686,10 @@ class AvatarAssistantCard extends HTMLElement {
     }
     o.lx += (this._look.x - o.lx) * 0.08;
     o.ly += (this._look.y - o.ly) * 0.08;
+    // Au repos (et en veille), 30 images/s suffisent : la tablette chauffe et consomme moins.
+    const calm = this._state === "idle" && Math.abs(st.energy - o.energy) < 0.01 && o.mic < 0.05;
+    if (calm && t - (this._lastDraw || 0) < 30) return;
+    this._lastDraw = t;
     this._drawOrb(t / 1000);
   }
 
@@ -1123,6 +1178,9 @@ class AvatarAssistantCard extends HTMLElement {
         // Avec un agent qui diffuse sa réponse, l'URL audio est connue dès le départ.
         if (d.tts_output?.url && d.tts_output?.stream_response) run.streamUrl = d.tts_output.url;
         break;
+      case "wake_word-start":
+        this._wakeRetry = 0; // le détecteur répond : on oublie les échecs précédents
+        break;
       case "wake_word-end":
         if (d.wake_word_output && Object.keys(d.wake_word_output).length) {
           run.woke = true;
@@ -1185,8 +1243,16 @@ class AvatarAssistantCard extends HTMLElement {
             this._setState("idle");
             this._scheduleWake(300);
           } else {
-            this._wakeArmed = false;
+            // Détecteur absent (redémarrage, mise à jour…) : on réessaie de plus en plus
+            // espacé (10 s, 20 s, 40 s, puis chaque minute) au lieu d'abandonner.
+            this._wakeRetry = Math.min(60000, (this._wakeRetry || 5000) * 2);
             this._showError(`Mot d'activation indisponible : ${d.message || d.code}`);
+            clearTimeout(this._errTimer);
+            this._errTimer = setTimeout(() => {
+              if (this._state !== "error") return;
+              this._setState("idle", "Nouvel essai du mot d'activation…");
+              this._scheduleWake(0);
+            }, this._wakeRetry);
           }
           break;
         }

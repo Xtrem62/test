@@ -72,6 +72,7 @@ views:
 | `wake_word` | `false` | Veille : écoute en continu le mot d'activation du pipeline (ex. « Hey Jarvis »). Touchez l'orbe une fois pour l'activer |
 | `wake_sound` | `true` | Petit bip quand le mot d'activation est entendu |
 | `silence_seconds` | `1.4` | Après le mot d'activation : silence (en secondes) qui marque la fin de la phrase. Augmentez si la phrase est coupée |
+| `keep_screen_on` | `false` | Tablette murale : demande au navigateur de ne pas éteindre l'écran (API Wake Lock, si elle est prise en charge) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
@@ -131,3 +132,14 @@ Après le mot d'activation, c'est la carte qui décide de la fin de la phrase (e
 Home Assistant, qui coupe après 0,7 s de silence) : elle apprend le bruit de fond de la pièce pendant la
 veille, attend que vous parliez (jusqu'à 7 s), puis s'arrête après `silence_seconds` de silence (20 s au plus).
 Le son est filtré avant d'être ramené à 16 kHz, ce qui aide openWakeWord à reconnaître le mot.
+
+## Tablette murale
+
+La carte tient seule sur la durée : après une coupure Wi-Fi ou un redémarrage de Home Assistant, la veille
+du mot d'activation repart dès que la connexion revient ; si le détecteur de mot d'activation est
+indisponible, elle réessaie (10 s, 20 s, 40 s, puis chaque minute) au lieu de s'arrêter. Au repos, l'orbe
+est dessinée à 30 images/s pour moins chauffer.
+
+Dans l'app Home Assistant de la tablette : **Paramètres → Compagnon → Paramètres de l'app** → activer
+« Garder l'écran allumé », et autoriser le micro et la lecture audio. La veille s'arrête quand l'écran
+s'éteint et reprend quand il se rallume.
