@@ -75,9 +75,9 @@ views:
 | `keep_screen_on` | `false` | Tablette murale : demande au navigateur de ne pas éteindre l'écran (API Wake Lock, si elle est prise en charge) |
 | `show_widgets` | `true` | Vignettes animées pendant les réponses : météo en direct, appareils allumés/éteints |
 | `weather_entity` | auto | Entité météo de la vignette (sinon celle que l'assistant a consultée) |
-| `weather_seconds` | `120` | Durée d'affichage de la météo |
-| `device_seconds` | `30` | Durée d'affichage des appareils pilotés |
-| `sensors_seconds` | `60` | Durée d'affichage des températures, ouvertures et de l'alarme |
+| `weather_seconds` | `45` | Durée d'affichage de la météo |
+| `device_seconds` | `15` | Durée d'affichage des appareils pilotés |
+| `sensors_seconds` | `30` | Durée d'affichage des températures, ouvertures et de l'alarme |
 | `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 

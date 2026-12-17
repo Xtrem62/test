@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.7.3";
+const CARD_VERSION = "2.7.4";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -595,9 +595,9 @@ class AvatarAssistantCard extends HTMLElement {
       keep_screen_on: false, // tablette murale : empêche l'écran de s'éteindre (si le navigateur le permet)
       show_widgets: true, // vignettes météo et appareils pendant les réponses
       weather_entity: null, // entité météo de la vignette (sinon celle utilisée par l'assistant)
-      weather_seconds: 120, // durée d'affichage de la météo
-      device_seconds: 30, // durée d'affichage des appareils pilotés
-      sensors_seconds: 60, // durée d'affichage des températures, ouvertures et de l'alarme
+      weather_seconds: 45, // durée d'affichage de la météo
+      device_seconds: 15, // durée d'affichage des appareils pilotés
+      sensors_seconds: 30, // durée d'affichage des températures, ouvertures et de l'alarme
       alarm_entity: null, // alarme à montrer (sinon celle d'Alarmo, ou la première trouvée)
       ...config,
     };
