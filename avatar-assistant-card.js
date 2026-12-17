@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.7.2";
+const CARD_VERSION = "2.7.3";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -1451,9 +1451,14 @@ class AvatarAssistantCard extends HTMLElement {
       );
     }
     const ctx = this._ensureAudioCtx();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: await this._micConstraints() });
+    } catch (e) {
+      if (!this._micMode || e.name === "NotAllowedError") throw e;
+      this._micMode = 0; // micro choisi introuvable : retour au réglage par défaut
+      stream = await navigator.mediaDevices.getUserMedia({ audio: await this._micConstraints() });
+    }
     if (stale()) {
       stream.getTracks().forEach((t) => t.stop());
       return null;
@@ -1687,7 +1692,7 @@ class AvatarAssistantCard extends HTMLElement {
       if (run.wake) this._endpoint(run, rms); // après l'envoi : ce bloc fait partie de la phrase
     };
     this._mic = mic;
-    this._silenceCheck(mic, rec);
+    this._silenceCheck(mic, rec, wake);
     if (wake) {
       // La veille dure jusqu'au mot d'activation (relancée chaque heure par sécurité).
       // no_vad : c'est la carte qui décide de la fin de la phrase (voir _endpoint).
@@ -1740,13 +1745,58 @@ class AvatarAssistantCard extends HTMLElement {
 
   // Un micro coupé par Android (accès au micro désactivé, ou pris par une autre appli)
   // envoie un silence absolu : la veille et la dictée n'entendent alors jamais rien.
-  _silenceCheck(mic, rec) {
+  // Certaines tablettes ne donnent que du silence avec le traitement « appel » (annulation
+  // d'écho) ou sur leur micro par défaut : on essaie alors un autre réglage, puis chaque
+  // micro de l'appareil, et on retient celui qui marche.
+  _silenceCheck(mic, rec, wake) {
     clearTimeout(this._silenceTimer);
     this._silenceTimer = setTimeout(() => {
-      if (rec !== this._recorder || !mic.chunks || mic.max > 0) return;
+      if (rec !== this._recorder || !mic.chunks) return;
+      if (mic.max > 0) {
+        try {
+          localStorage.setItem("jarvis-mic-mode", String(this._micMode || 0));
+        } catch (e) {}
+        return;
+      }
+      const modes = this._micModes || [];
+      if ((this._micMode || 0) + 1 < modes.length) {
+        this._micMode = (this._micMode || 0) + 1;
+        this._hint.textContent = "Le micro ne capte rien, j'essaie un autre réglage…";
+        this._listen(wake);
+        return;
+      }
+      this._micMode = 0;
+      try {
+        localStorage.removeItem("jarvis-mic-mode");
+      } catch (e) {}
       this._hint.textContent =
         "⚠ Le micro ne capte rien : vérifiez l'accès au micro de la tablette (ou une autre appli qui l'utilise)";
     }, 4000);
+  }
+
+  async _micConstraints() {
+    const proc = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    const modes = [proc, raw];
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(
+        (d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"
+      );
+      for (const d of devs) {
+        modes.push({ ...raw, deviceId: { exact: d.deviceId } });
+        modes.push({ ...proc, deviceId: { exact: d.deviceId } });
+      }
+    } catch (e) {}
+    this._micModes = modes;
+    if (this._micMode == null) {
+      let saved = 0;
+      try {
+        saved = parseInt(localStorage.getItem("jarvis-mic-mode") || "0", 10);
+      } catch (e) {}
+      this._micMode = saved >= 0 && saved < modes.length ? saved : 0;
+    }
+    if (this._micMode >= modes.length) this._micMode = 0;
+    return modes[this._micMode];
   }
 
   // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
