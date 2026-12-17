@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.7.0";
+const CARD_VERSION = "2.7.1";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -634,7 +634,7 @@ class AvatarAssistantCard extends HTMLElement {
       this._setState("idle", "Connexion perdue, je reviens…");
     };
     this._onConnReady = () => {
-      if (this._run) this._stopAll();
+      if (this._run || this._starting != null) this._stopAll();
       if (this._state !== "idle") this._setState("idle");
       this._scheduleWake(1000);
     };
@@ -1442,16 +1442,24 @@ class AvatarAssistantCard extends HTMLElement {
     }
   }
 
-  async _startMic() {
+  async _startMic(gen) {
+    this._stopMic(); // jamais deux micros ouverts
+    const stale = () => gen != null && gen !== this._listenGen;
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error(
         "Micro indisponible : ouvrez Home Assistant en HTTPS (ou via l'app mobile) pour utiliser la voix. Vous pouvez écrire en attendant."
       );
     }
     const ctx = this._ensureAudioCtx();
-    this._micStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    if (stale()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return null;
+    }
+    this._stopMic();
+    this._micStream = stream;
     if (!AvatarAssistantCard._workletUrl) {
       AvatarAssistantCard._workletUrl = URL.createObjectURL(new Blob([RECORDER_WORKLET], { type: "text/javascript" }));
     }
@@ -1460,6 +1468,11 @@ class AvatarAssistantCard extends HTMLElement {
       this._workletLoaded = true;
     }
     if (ctx.state !== "running") await ctx.resume();
+    if (stale() || this._micStream !== stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      if (this._micStream === stream) this._micStream = null;
+      return null;
+    }
     this._micSource = ctx.createMediaStreamSource(this._micStream);
     this._recorder = new AudioWorkletNode(ctx, "avatar-recorder");
     this._micSource.connect(this._recorder);
@@ -1531,7 +1544,7 @@ class AvatarAssistantCard extends HTMLElement {
     clearTimeout(this._wakeTimer);
     if (!this._config?.wake_word || !this._wakeArmed) return;
     this._wakeTimer = setTimeout(() => {
-      if (this._wakeArmed && this.isConnected && !document.hidden && this._state === "idle" && !this._run)
+      if (this._wakeArmed && this.isConnected && !document.hidden && this._state === "idle" && !this._run && this._starting == null)
         this._listen(true);
     }, delay);
   }
@@ -1540,7 +1553,7 @@ class AvatarAssistantCard extends HTMLElement {
   // sinon il faudra toucher l'orbe.
   async _resumeWake() {
     if (!this._config?.wake_word || !this._hass || !this.isConnected || document.hidden) return;
-    if (this._run || this._state !== "idle") return;
+    if (this._run || this._starting != null || this._state !== "idle") return;
     await this._wakeInfo();
     const ctx = this._ensureAudioCtx();
     if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
@@ -1609,8 +1622,21 @@ class AvatarAssistantCard extends HTMLElement {
   async _listen(wake = false) {
     this._stopAll();
     clearTimeout(this._wakeTimer);
+    // Un seul démarrage à la fois : si un autre démarrage (ou un arrêt) survient pendant
+    // l'attente du micro, celui-ci s'efface. Sinon deux micros envoient leur son mélangé.
+    const gen = this._listenGen;
+    this._starting = gen;
+    try {
+      await this._listenStart(wake, gen);
+    } finally {
+      if (this._starting === gen) this._starting = null;
+    }
+  }
+
+  async _listenStart(wake, gen) {
     if (wake) {
       await this._wakeInfo();
+      if (gen !== this._listenGen) return;
       if (this._wakeMissing) {
         this._wakeArmed = false;
         this._showError("Le pipeline Assist n'a pas de mot d'activation : choisissez-en un dans ses réglages.");
@@ -1624,8 +1650,10 @@ class AvatarAssistantCard extends HTMLElement {
     }
     let sampleRate;
     try {
-      sampleRate = await this._startMic();
+      sampleRate = await this._startMic(gen);
+      if (sampleRate == null || gen !== this._listenGen) return;
     } catch (e) {
+      if (gen !== this._listenGen) return;
       this._wakeArmed = false;
       this._showError(e.name === "NotAllowedError" ? "Accès au micro refusé." : e.message);
       return;
@@ -1634,7 +1662,9 @@ class AvatarAssistantCard extends HTMLElement {
     else this._setState("listening");
     const pending = []; // audio capté avant que HA ne donne l'identifiant
     const mic = { chunks: 0, peak: 0 };
-    this._recorder.port.onmessage = (ev) => {
+    const rec = this._recorder;
+    rec.port.onmessage = (ev) => {
+      if (rec !== this._recorder) return; // ancien micro : ignoré
       const run = this._run;
       if (!run || run.audioEnded) return;
       const samples = ev.data;
@@ -1914,6 +1944,8 @@ class AvatarAssistantCard extends HTMLElement {
   }
 
   _stopAll() {
+    this._listenGen = (this._listenGen || 0) + 1;
+    this._starting = null;
     const run = this._run;
     this._run = null;
     if (run) {
