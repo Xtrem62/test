@@ -77,6 +77,8 @@ views:
 | `weather_entity` | auto | Entité météo de la vignette (sinon celle que l'assistant a consultée) |
 | `weather_seconds` | `120` | Durée d'affichage de la météo |
 | `device_seconds` | `30` | Durée d'affichage des appareils pilotés |
+| `sensors_seconds` | `60` | Durée d'affichage des températures, ouvertures et de l'alarme |
+| `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
@@ -155,5 +157,13 @@ Pendant la réponse, la carte lit les outils appelés par l'agent (allumer, éte
   lampe, volet, cadenas, ventilateur…) et l'état réel, mis à jour en direct. En rouge si l'appareil est hors ligne.
 - **Météo** : une carte en direct (icône animée, température, ressenti, humidité, vent, prochaines heures) qui
   reste `weather_seconds` secondes. Une barre fine montre le temps restant ; la croix la ferme.
+
+- **Températures** (« il fait combien dans la cuisine ? ») : température et humidité par pièce, ou toute la maison
+  avec la moyenne.
+- **Ouvertures** (« les fenêtres sont fermées ? ») : les ouvertes en orange, les autres regroupées ; une seule si
+  la question cite une pièce ou un nom (« la fenêtre des parents »).
+- **Alarme** : bouclier qui pulse pendant l'armement, vert une fois armée, rouge si elle se déclenche.
+
+Ces capteurs sont lus par l'agent sans renvoyer leurs identifiants : la carte les choisit d'après la question.
 
 En plein écran sur une tablette à l'horizontale, les vignettes se rangent à droite de l'orbe.

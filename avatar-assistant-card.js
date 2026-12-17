@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.6.0";
+const CARD_VERSION = "2.7.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -249,11 +249,49 @@ const STYLE = `
   @keyframes di-rays { 0% { opacity: 0; transform: scale(.6); } 40% { opacity: 1; transform: scale(1.15); } }
   @keyframes di-twinkle { 50% { transform: scale(.7) rotate(20deg); opacity: .7; } }
 
+  /* Alarme : couleur et pulsation selon l'état */
+  .dev.pulse .di .glow { animation: di-pulse 1.2s ease-in-out infinite; opacity: .7; }
+  .dev.alert { border-color: #ff4d6a; animation: wg-in .55s both, di-alert .8s steps(1) infinite; }
+  @keyframes di-pulse { 50% { opacity: .15; transform: scale(.8); } }
+  @keyframes di-alert { 50% { box-shadow: 0 0 30px rgba(255,77,106,.6); } }
+
+  /* Panneaux : températures et ouvertures */
+  .pn { width: 100%; max-width: 340px; padding: 12px 16px 12px; }
+  .pn-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding-right: 22px; }
+  .pn-h .ri { width: 34px; height: 34px; flex: none; }
+  .pn.warn .pn-h .leaf { fill: color-mix(in srgb, #ffb547 35%, transparent); stroke: #ffb547; }
+  .pn-h b { font-weight: 500; display: block; }
+  .pn-h small { font-size: .8em; color: var(--secondary-text-color); }
+  .pn.ok .pn-h small { color: #3ddc84; }
+  .pn.warn .pn-h small { color: #ffb547; }
+  .pn-l { display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow: auto; }
+  .row { display: flex; align-items: center; gap: 10px; font-size: .85em; padding: 4px 2px;
+         border-top: 1px solid color-mix(in srgb, var(--c) 12%, transparent); animation: wg-in .5s both; }
+  .row .ri { width: 26px; height: 26px; flex: none; overflow: visible; }
+  .row .ri * { transform-box: fill-box; }
+  .row .rn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .rv { color: var(--secondary-text-color); white-space: nowrap; }
+  .row .rv b { color: var(--primary-text-color); font-weight: 500; font-size: 1.1em; }
+  .row.open .rv { color: #ffb547; font-weight: 500; }
+  .row.dead .rv { color: #ff6b7a; }
+  .ri .fr { fill: none; stroke: var(--secondary-text-color); stroke-width: 3; stroke-linejoin: round; }
+  .ri .leaf { fill: color-mix(in srgb, #3ddc84 30%, transparent); stroke: #3ddc84; stroke-width: 2.5;
+              transform-origin: left; }
+  .row.open .ri .leaf { animation: leaf-open .9s cubic-bezier(.3,1.4,.5,1) .2s both; fill: color-mix(in srgb, #ffb547 35%, transparent); stroke: #ffb547; }
+  @keyframes leaf-open { from { transform: none; } to { transform: perspective(60px) rotateY(55deg); } }
+  .row.open .ri { filter: drop-shadow(0 0 5px rgba(255,181,71,.6)); }
+  .ri .tube { fill: none; stroke: var(--secondary-text-color); stroke-width: 3; }
+  .ri .merc { fill: var(--tc2, #3ddc84); transform-origin: bottom; transition: transform 1s, fill .6s; }
+  .ri .drop { fill: #5fb4ff; }
+  .temp { color: var(--tc2, inherit) !important; }
+  .pn-big { font-size: 2em; font-weight: 300; line-height: 1; }
+
   /* Plein écran à l'horizontale (tablette murale) : les vignettes se rangent à droite de l'orbe */
   @media (orientation: landscape) {
     :host([fullscreen]) .widgets {
       position: absolute; right: 3vw; top: 50%; transform: translateY(-50%);
       flex-direction: column; align-items: stretch; width: min(340px, 30vw); max-width: none;
+      max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none;
     }
   }
   /* À la verticale : l'orbe rétrécit pour laisser la place aux vignettes */
@@ -485,6 +523,19 @@ function weatherIcon(cond) {
   }
 }
 
+// Questions sur les capteurs : l'agent les lit sans renvoyer leurs identifiants, on se fie à la phrase.
+const CLIMATE_WORDS = /temp[ée]rature|humidit[ée]|degr[ée]s|fait.il (chaud|froid|combien)|il fait (chaud|froid|combien)|thermom/i;
+const OUTSIDE_WORDS = /dehors|ext[ée]rieur|jardin/i;
+const OPEN_WORDS = /fen[êe]tres?|\bportes?\b|portail|baie|ouvert|ouverture/i;
+const ALARM_WORDS = /alarme|alarm/i;
+const norm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const ICON_OPEN = (door) => door
+  ? `<svg class="ri" viewBox="0 0 32 32"><rect class="fr" x="7" y="3" width="18" height="27" rx="1.5"/><rect class="leaf" x="9" y="5" width="14" height="23" rx="1"/></svg>`
+  : `<svg class="ri" viewBox="0 0 32 32"><rect class="fr" x="3" y="5" width="26" height="22" rx="2"/><rect class="leaf" x="5.5" y="7.5" width="10" height="17"/><rect class="leaf" x="16.5" y="7.5" width="10" height="17" style="transform-origin:right"/></svg>`;
+const ICON_THERMO = `<svg class="ri" viewBox="0 0 32 32"><path class="tube" d="M13 19V6a3 3 0 0 1 6 0v13a6 6 0 1 1-6 0z"/><rect class="merc" x="14.5" y="8" width="3" height="14" rx="1.5"/><circle class="merc" cx="16" cy="24" r="3.6"/></svg>`;
+const ICON_DROP = `<svg viewBox="0 0 16 16" width="11" height="11" style="vertical-align:-1px"><path class="drop" fill="#5fb4ff" d="M8 1C6 5 3 7.5 3 10.5a5 5 0 0 0 10 0C13 7.5 10 5 8 1z"/></svg>`;
+const tempColor = (t) => (t < 16 ? "#5fb4ff" : t < 19 ? "#4fd1c5" : t < 23 ? "#3ddc84" : t < 26 ? "#ffb547" : "#ff6b5a");
+
 const DEVICE_DOMAINS = ["light", "switch", "input_boolean", "fan", "cover", "lock", "climate", "media_player", "scene", "alarm_control_panel"];
 function deviceIcon(domain) {
   const svg = (b) => `<svg class="di" viewBox="0 0 64 64">${b}</svg>`;
@@ -546,6 +597,8 @@ class AvatarAssistantCard extends HTMLElement {
       weather_entity: null, // entité météo de la vignette (sinon celle utilisée par l'assistant)
       weather_seconds: 120, // durée d'affichage de la météo
       device_seconds: 30, // durée d'affichage des appareils pilotés
+      sensors_seconds: 60, // durée d'affichage des températures, ouvertures et de l'alarme
+      alarm_entity: null, // alarme à montrer (sinon celle d'Alarmo, ou la première trouvée)
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -783,7 +836,7 @@ class AvatarAssistantCard extends HTMLElement {
         el.querySelector(".x").addEventListener("click", () => this._dropWidget(el));
         this._widgets.prepend(el);
       }
-      this._armWidget(el, this._config.device_seconds);
+      this._armWidget(el, id.startsWith("alarm_control_panel.") ? this._config.sensors_seconds : this._config.device_seconds);
       el._st = null;
       this._refreshDevice(el);
     }
@@ -818,10 +871,16 @@ class AvatarAssistantCard extends HTMLElement {
     else if (domain === "media_player") label = { playing: "Lecture", paused: "En pause", off: "Éteint", standby: "En veille" }[s] || "Allumé";
     else if (domain === "scene") label = "Scène activée";
     else if (domain === "alarm_control_panel")
-      label = s === "triggered" ? "ALARME DÉCLENCHÉE" : s === "arming" ? "Armement…" : s === "disarmed" ? "Désarmée" : on ? "Armée" : s;
+      label = s === "triggered" ? "ALARME DÉCLENCHÉE" : s === "arming" ? "Armement en cours…" : s === "pending" ? "Délai d'entrée…" :
+        s === "disarmed" ? "Désarmée" : ({ armed_away: "Armée · absence", armed_home: "Armée · présence", armed_night: "Armée · nuit",
+          armed_vacation: "Armée · vacances" }[s] || (on ? "Armée" : s));
     else label = on ? "Allumé" : "Éteint";
     // Couleur réelle de la lampe quand elle est connue
-    let lc = domain === "light" ? "#ffd27a" : domain === "lock" ? "#3ddc84" : domain === "alarm_control_panel" ? "#ff8a3d" : "var(--c)";
+    let lc = domain === "light" ? "#ffd27a" : domain === "lock" ? "#3ddc84" : "var(--c)";
+    if (domain === "alarm_control_panel")
+      lc = s === "triggered" ? "#ff4d6a" : s === "arming" || s === "pending" ? "#ffb547" : "#3ddc84";
+    el.classList.toggle("pulse", domain === "alarm_control_panel" && (s === "arming" || s === "pending"));
+    el.classList.toggle("alert", domain === "alarm_control_panel" && s === "triggered");
     if (domain === "light" && Array.isArray(a.rgb_color)) {
       const [r, g, b] = a.rgb_color;
       lc = `rgb(${Math.max(r, 60)}, ${Math.max(g, 60)}, ${Math.max(b, 60)})`;
@@ -830,7 +889,8 @@ class AvatarAssistantCard extends HTMLElement {
     el.style.setProperty("--lb", a.brightness != null ? (0.3 + (0.7 * a.brightness) / 255).toFixed(2) : "1");
     el.classList.toggle("dead", dead);
     el.classList.toggle("on", on);
-    el.querySelector(".dn").textContent = (a.friendly_name || id).trim();
+    const nm = (a.friendly_name || id).trim();
+    el.querySelector(".dn").textContent = nm.charAt(0).toUpperCase() + nm.slice(1);
     el.querySelector(".ds").textContent = label;
   }
 
@@ -907,6 +967,164 @@ class AvatarAssistantCard extends HTMLElement {
     el.querySelector(".wx-loc").textContent = `${name ? name + " · " : ""}en direct`;
   }
 
+  // Météo, températures, ouvertures et alarme selon la question posée
+  _showSensors(run) {
+    const text = run.text || "";
+    if (run.weather || WX_WORDS.test(text) || (CLIMATE_WORDS.test(text) && OUTSIDE_WORDS.test(text)))
+      this._showWeather(run.weatherEntity);
+    else if (CLIMATE_WORDS.test(text)) this._showClimate(text);
+    if (OPEN_WORDS.test(text)) this._showOpenings(text);
+    if (ALARM_WORDS.test(text) && !(run.devIds || []).some((id) => id.startsWith("alarm_control_panel."))) {
+      const id = this._alarmEntity();
+      if (id) this._showDevices(run, [id]);
+    }
+  }
+
+  _alarmEntity() {
+    const h = this._hass;
+    if (this._config.alarm_entity && h.states[this._config.alarm_entity]) return this._config.alarm_entity;
+    const ids = Object.keys(h.states).filter((id) => id.startsWith("alarm_control_panel."));
+    return ids.find((id) => h.entities?.[id]?.platform === "alarmo") || ids[0];
+  }
+
+  _areaOf(id) {
+    const h = this._hass;
+    const e = h.entities?.[id];
+    const aid = e?.area_id || h.devices?.[e?.device_id]?.area_id;
+    return aid ? { id: aid, name: h.areas?.[aid]?.name || aid } : null;
+  }
+
+  _visible(id) {
+    const e = this._hass.entities?.[id];
+    return !e || (!e.hidden && !e.hidden_by && !e.entity_category);
+  }
+
+  // Pièces citées dans la phrase (« dans la cuisine », « chambre parents »)
+  _areasIn(text) {
+    const t = ` ${norm(text)} `;
+    return Object.values(this._hass.areas || {})
+      .filter((a) => a.name && t.includes(` ${norm(a.name)} `))
+      .map((a) => a.area_id);
+  }
+
+  _showClimate(text) {
+    const h = this._hass;
+    const want = this._areasIn(text);
+    const rows = new Map(); // une ligne par pièce : température + humidité
+    let avgId = null; // capteur « température moyenne » de la maison, s'il existe
+    for (const [id, st] of Object.entries(h.states)) {
+      const dc = st.attributes?.device_class;
+      if (!id.startsWith("sensor.") || (dc !== "temperature" && dc !== "humidity") || !this._visible(id)) continue;
+      const area = this._areaOf(id);
+      if (!area && dc === "humidity") continue; // humidité sans pièce : souvent la météo
+      if (want.length && (!area || !want.includes(area.id))) continue;
+      if (!area && /moyenne|moy\b|average/i.test(st.attributes.friendly_name || id)) { avgId = avgId || id; continue; }
+      const key = area?.id || id;
+      const nm = area?.name || (st.attributes.friendly_name || id).trim();
+      const r = rows.get(key) || { name: nm.charAt(0).toUpperCase() + nm.slice(1) };
+      if (dc === "temperature" && !r.t) r.t = id;
+      if (dc === "humidity" && !r.h) r.h = id;
+      rows.set(key, r);
+    }
+    const list = [...rows.values()].filter((r) => r.t).sort((a, b) => (a.h ? 0 : 1) - (b.h ? 0 : 1) || a.name.localeCompare(b.name));
+    if (!list.length) return;
+    this._panel("climate", list, (el) => {
+      const vals = [];
+      el.querySelector(".pn-l").innerHTML = list.map((r) => {
+        const t = parseFloat(this._hass.states[r.t]?.state);
+        const hu = r.h ? parseFloat(this._hass.states[r.h]?.state) : NaN;
+        if (!isNaN(t)) vals.push(t);
+        const fill = isNaN(t) ? 0 : Math.max(0.1, Math.min(1, (t - 10) / 20));
+        return `<div class="row" style="--tc2:${isNaN(t) ? "#888" : tempColor(t)}">
+          ${ICON_THERMO.replace('class="merc" x', `class="merc" style="transform:scaleY(${fill.toFixed(2)})" x`)}
+          <span class="rn">${r.name}</span>
+          <span class="rv">${isNaN(hu) ? "" : `${ICON_DROP} ${Math.round(hu)} %&nbsp;&nbsp;`}<b class="temp">${isNaN(t) ? "–" : t.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + "°"}</b></span></div>`;
+      }).join("");
+      const avgS = avgId && !want.length ? parseFloat(this._hass.states[avgId]?.state) : NaN;
+      const avg = !isNaN(avgS) ? avgS : vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      const one = list.length === 1;
+      el.querySelector(".pn-l").style.display = one ? "none" : "";
+      el.querySelector(".pn-h").innerHTML = `${ICON_THERMO}<div style="flex:1"><b>${one ? list[0].name : "Températures"}</b>
+        <small>${one ? el.querySelector(".rv")?.innerHTML.replace(/<b[\s\S]*$/, "").replace(/&nbsp;/g, "") || "" :
+          avg == null ? "" : `Moyenne ${avg.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}°`}</small></div>
+        ${one && avg != null ? `<span class="temp pn-big">${avg.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}°</span>` : ""}`;
+      el.style.setProperty("--tc2", avg == null ? "#888" : tempColor(avg));
+    }, () => [...list.flatMap((r) => [r.t, r.h]), avgId].filter(Boolean));
+  }
+
+  _showOpenings(text) {
+    const h = this._hass;
+    const byDevice = new Map();
+    for (const [id, st] of Object.entries(h.states)) {
+      const dc = st.attributes?.device_class;
+      if (!id.startsWith("binary_sensor.") || !["door", "window", "opening", "garage_door"].includes(dc) || !this._visible(id)) continue;
+      // Zigbee crée souvent deux entités par capteur (« … Ouverture ») : on n'en garde qu'une.
+      const dev = h.entities?.[id]?.device_id || id;
+      const prev = byDevice.get(dev);
+      if (!prev || /_ouverture$/.test(prev) || id.length < prev.length) byDevice.set(dev, id);
+    }
+    let ids = [...byDevice.values()];
+    const want = this._areasIn(text);
+    const words = new Set(norm(text).split(" ").map((w) => w.replace(/s$/, "")));
+    const generic = new Set(["fenetre", "porte", "capteur", "ouverture", "baie", "vitree"]);
+    const picked = ids.filter((id) => {
+      const area = this._areaOf(id);
+      if (area && want.includes(area.id)) return true;
+      return norm(h.states[id].attributes.friendly_name || id).split(" ")
+        .some((w) => w.length >= 4 && !generic.has(w.replace(/s$/, "")) && words.has(w.replace(/s$/, "")));
+    });
+    if (picked.length) ids = picked;
+    else if (/baie/i.test(text)) ids = ids.filter((id) => /baie/i.test(h.states[id].attributes.friendly_name || id));
+    else if (/portail/i.test(text)) ids = ids.filter((id) => /portail/i.test(h.states[id].attributes.friendly_name || id));
+    if (!ids.length) return;
+    this._panel("open", ids, (el) => {
+      const isOpen = (id) => this._hass.states[id]?.state === "on";
+      const sorted = [...ids].sort((a, b) => isOpen(b) - isOpen(a));
+      const open = sorted.filter((id) => this._hass.states[id]?.state === "on").length;
+      el.classList.toggle("ok", !open);
+      el.classList.toggle("warn", !!open);
+      el.querySelector(".pn-h").innerHTML = `${ICON_OPEN(false)}<div><b>Ouvertures</b>
+        <small>${open ? `${open} ouverte${open > 1 ? "s" : ""}` : ids.length > 1 ? "✓ Tout est fermé" : "✓ Fermée"}</small></div>`;
+      const many = sorted.length > 5;
+      const shown = many ? sorted.filter((id) => !["off"].includes(this._hass.states[id]?.state)) : sorted;
+      const rest = sorted.length - shown.length;
+      el.querySelector(".pn-l").innerHTML = shown.map((id) => {
+        const st = this._hass.states[id];
+        const dead = !st || st.state === "unavailable" || st.state === "unknown";
+        const door = st?.attributes.device_class === "door" || st?.attributes.device_class === "garage_door" || /porte|portail/i.test(st?.attributes.friendly_name || "");
+        return `<div class="row${st?.state === "on" ? " open" : ""}${dead ? " dead" : ""}">${ICON_OPEN(door)}
+          <span class="rn">${(st?.attributes.friendly_name || id).replace(/\s*\?$/, "").trim()}</span>
+          <span class="rv">${dead ? "hors ligne" : st.state === "on" ? "Ouverte" : "Fermée"}</span></div>`;
+      }).join("") + (rest ? `<div class="row">${ICON_OPEN(false)}<span class="rn">${shown.length ? "Les autres" : "Toutes les ouvertures"}</span>
+          <span class="rv" style="color:#3ddc84">✓ ${rest} fermée${rest > 1 ? "s" : ""}</span></div>` : "");
+    }, () => ids);
+  }
+
+  // Vignette « panneau » : une liste qui se met à jour avec les capteurs
+  _panel(kind, key, render, watched) {
+    let el = this._widgets.querySelector(`.pn[data-kind="${kind}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "wg pn";
+      el.dataset.kind = kind;
+      el.innerHTML = `<button class="x" aria-label="Fermer">×</button><div class="pn-h"></div><div class="pn-l"></div><div class="bar"></div>`;
+      el.querySelector(".x").addEventListener("click", () => this._dropWidget(el));
+      this._widgets.append(el);
+    }
+    el._render = render;
+    el._watched = watched;
+    el._sig = null;
+    this._armWidget(el, this._config.sensors_seconds);
+    this._refreshPanel(el);
+  }
+
+  _refreshPanel(el) {
+    const sig = el._watched().map((id) => this._hass.states[id]?.state).join("|");
+    if (sig === el._sig) return;
+    el._sig = sig;
+    el._render(el);
+  }
+
   // Compte à rebours avant disparition (la barre fine en bas de la vignette)
   _armWidget(el, seconds) {
     clearTimeout(el._timer);
@@ -932,6 +1150,7 @@ class AvatarAssistantCard extends HTMLElement {
     for (const el of this._widgets.children) {
       if (el.classList.contains("dev")) this._refreshDevice(el);
       else if (el.classList.contains("wx")) this._refreshWeather(el);
+      else if (el.classList.contains("pn") && el._render) this._refreshPanel(el);
     }
   }
 
@@ -1595,7 +1814,7 @@ class AvatarAssistantCard extends HTMLElement {
         if (speech) this._setBubble(speech);
         this._spoken = true;
         if (!run.devShown) this._showDevices(run, (resp.data?.success || []).map((t) => t.id));
-        if (run.weather || WX_WORDS.test(run.text || "")) this._showWeather(run.weatherEntity);
+        this._showSensors(run);
         const offline = this._setChips(resp.data);
         if (offline.length) {
           this._setBubble(
