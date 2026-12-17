@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.7.4";
+const CARD_VERSION = "2.8.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -286,6 +286,28 @@ const STYLE = `
   .temp { color: var(--tc2, inherit) !important; }
   .pn-big { font-size: 2em; font-weight: 300; line-height: 1; }
 
+  /* École (Pronote) : devoirs, notes, emploi du temps */
+  .pn .si { width: 34px; height: 34px; flex: none; fill: none; stroke: var(--c); stroke-width: 2.4;
+            stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c) 50%, transparent)); }
+  .pn .si .pg { transform-origin: 16px 16px; animation: si-page 2.4s ease-in-out infinite; }
+  @keyframes si-page { 50% { transform: rotateY(40deg); } }
+  .pn .si .hand { transform-origin: 16px 17px; animation: si-hand 6s linear infinite; }
+  @keyframes si-hand { to { transform: rotate(360deg); } }
+  .row.sc { align-items: flex-start; border-left: 3px solid var(--sc, var(--c)); padding-left: 8px; border-radius: 2px; }
+  .row.sc .sd { flex: none; width: 46px; color: var(--secondary-text-color); font-size: .9em; padding-top: 1px; }
+  .row.sc .rn { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .row.sc .rn b { font-weight: 500; margin-right: 4px; }
+  .row.sc .rv small { display: block; font-size: .8em; text-align: right; }
+  .row.sc.done { opacity: .55; }
+  .row.sc.done .rv { color: #3ddc84; }
+  .row.sc.todo .rv { color: #ffb547; font-weight: 500; }
+  .row.sc.cx { opacity: .6; }
+  .row.sc.cx .rn b { text-decoration: line-through; }
+  .row.sc.cx .rv { color: #ff6b7a; font-weight: 500; }
+  .row.sc.now { background: color-mix(in srgb, var(--sc) 14%, transparent); }
+  .row.sc .info { color: #ffb547; font-size: .85em; }
+  .gr { font-weight: 500; font-size: 1.15em; }
+
   /* Plein écran à l'horizontale (tablette murale) : les vignettes se rangent à droite de l'orbe */
   @media (orientation: landscape) {
     :host([fullscreen]) .widgets {
@@ -528,6 +550,37 @@ const CLIMATE_WORDS = /temp[ée]rature|humidit[ée]|degr[ée]s|fait.il (chaud|fr
 const OUTSIDE_WORDS = /dehors|ext[ée]rieur|jardin/i;
 const OPEN_WORDS = /fen[êe]tres?|\bportes?\b|portail|baie|ouvert|ouverture/i;
 const ALARM_WORDS = /alarme|alarm/i;
+const HW_WORDS = /devoirs?|travail (a|à) faire|le[çc]ons?|r[ée]viser|contr[ôo]les?|interros?|[ée]valuations?/i;
+const GRADE_WORDS = /\bnotes?\b|moyennes?|bulletin|r[ée]sultats? (scolaires|de)|a eu combien|il a eu/i;
+const EDT_WORDS = /emploi du temps|\bcours\b|commence (a|à) quelle|finit (a|à) quelle|termine (a|à) quelle|quelle heure (il|elle) (commence|finit|termine|sort)|au coll[eè]ge|au lyc[ée]e|[àa] l.[ée]cole/i;
+const SUBJECTS = [
+  [/sciences? vie|svt/i, "SVT"], [/histoire/i, "Histoire-géo"], [/musique|musicale/i, "Musique"], [/arts? plast/i, "Arts plastiques"],
+  [/anglais/i, "Anglais"], [/espagnol/i, "Espagnol"], [/allemand/i, "Allemand"], [/italien/i, "Italien"], [/latin/i, "Latin"],
+  [/physique.chimie/i, "Physique-chimie"], [/math/i, "Maths"], [/fran[cç]ais/i, "Français"], [/techno/i, "Techno"],
+  [/sport|eps\b|ed\.? ?physique/i, "Sport"], [/emc|civique/i, "EMC"], [/vie de classe/i, "Vie de classe"],
+];
+const subjectName = (s) => {
+  for (const [re, n] of SUBJECTS) if (re.test(s || "")) return n;
+  s = (s || "").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dayLabel = (iso, long) => {
+  const today = new Date();
+  const tom = new Date(today.getTime() + 864e5);
+  if (iso === isoDay(today)) return long ? "Aujourd'hui" : "Auj.";
+  if (iso === isoDay(tom)) return "Demain";
+  const d = new Date(`${iso}T12:00:00`);
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString("fr-FR", long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric" })
+    .replace(/^./, (c) => c.toUpperCase());
+};
+const frNum = (v) => parseFloat(String(v ?? "").replace(",", "."));
+const gradeColor = (r) => (isNaN(r) ? "var(--secondary-text-color)" : r >= 0.75 ? "#3ddc84" : r >= 0.5 ? "#ffb547" : "#ff6b7a");
+const ICON_BOOK = `<svg class="si" viewBox="0 0 32 32"><path d="M16 8c-3-2-7-2-11-1v18c4-1 8-1 11 1 3-2 7-2 11-1V7c-4-1-8-1-11 1z"/><path d="M16 8v18"/><path class="pg" d="M16 9c2.5-1.5 5.5-1.6 8.5-1v15.5"/></svg>`;
+const ICON_GRADE = `<svg class="si" viewBox="0 0 32 32"><path d="M3 12l13-6 13 6-13 6z"/><path d="M9 15v6c4 3 10 3 14 0v-6"/><path d="M29 12v7"/></svg>`;
+const ICON_CLOCK = `<svg class="si" viewBox="0 0 32 32"><circle cx="16" cy="17" r="11"/><path d="M16 17V11"/><path class="hand" d="M16 17l5 3"/><path d="M12 3h8"/></svg>`;
 const norm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const ICON_OPEN = (door) => door
   ? `<svg class="ri" viewBox="0 0 32 32"><rect class="fr" x="7" y="3" width="18" height="27" rx="1.5"/><rect class="leaf" x="9" y="5" width="14" height="23" rx="1"/></svg>`
@@ -598,6 +651,7 @@ class AvatarAssistantCard extends HTMLElement {
       weather_seconds: 45, // durée d'affichage de la météo
       device_seconds: 15, // durée d'affichage des appareils pilotés
       sensors_seconds: 30, // durée d'affichage des températures, ouvertures et de l'alarme
+      school_seconds: 45, // durée d'affichage des devoirs, notes et emploi du temps (Pronote)
       alarm_entity: null, // alarme à montrer (sinon celle d'Alarmo, ou la première trouvée)
       ...config,
     };
@@ -798,6 +852,10 @@ class AvatarAssistantCard extends HTMLElement {
   _toolEvent(run, delta) {
     if (!delta) return;
     for (const call of delta.tool_calls || []) {
+      const tn = call.tool_name || "";
+      if (/devoirs|homework/i.test(tn)) run.hw = true;
+      if (/notes|grades|moyenne/i.test(tn)) run.grades = true;
+      if (/emploi_du_temps|timetable/i.test(tn)) run.edt = call.tool_args?.jour || run.edt || true;
       const dom = call.tool_args?.domain;
       if (/weather/i.test(call.tool_name || "") || dom === "weather" || (Array.isArray(dom) && dom.includes("weather")))
         run.weather = true;
@@ -970,6 +1028,7 @@ class AvatarAssistantCard extends HTMLElement {
   // Météo, températures, ouvertures et alarme selon la question posée
   _showSensors(run) {
     const text = run.text || "";
+    this._showSchool(run, text);
     if (run.weather || WX_WORDS.test(text) || (CLIMATE_WORDS.test(text) && OUTSIDE_WORDS.test(text)))
       this._showWeather(run.weatherEntity);
     else if (CLIMATE_WORDS.test(text)) this._showClimate(text);
@@ -1100,8 +1159,122 @@ class AvatarAssistantCard extends HTMLElement {
     }, () => ids);
   }
 
+  // ---------- École (intégration Pronote) ----------
+  // Élèves trouvés par leurs capteurs « sensor.pronote_<élève>_homework » ; on prend celui
+  // dont le prénom est cité, sinon le premier.
+  _pronote(text) {
+    const h = this._hass;
+    const kids = Object.keys(h.states)
+      .map((id) => id.match(/^sensor\.(pronote_.+)_homework$/)?.[1])
+      .filter(Boolean)
+      .map((p) => ({ p: `sensor.${p}`, name: h.states[`sensor.${p}_homework`].attributes.nickname || p.split("_").pop() }));
+    if (!kids.length) return null;
+    const t = norm(text);
+    const sounds = (n) => norm(n).replace(/y/g, "i");
+    return kids.find((k) => t.replace(/y/g, "i").includes(sounds(k.name))) || kids[0];
+  }
+
+  _showSchool(run, text) {
+    if (!this._config.show_widgets) return;
+    const wantHw = run.hw || HW_WORDS.test(text);
+    const wantGr = run.grades || GRADE_WORDS.test(text);
+    const wantEdt = run.edt || EDT_WORDS.test(text);
+    if (!wantHw && !wantGr && !wantEdt) return;
+    const kid = this._pronote(text);
+    if (!kid) return;
+    const subj = SUBJECTS.filter(([re]) => re.test(text)).map(([, n]) => n);
+    const secs = this._config.school_seconds;
+    if (wantEdt) this._showTimetable(kid, run.edt, text, secs);
+    if (wantHw) this._showHomework(kid, text, subj, secs);
+    if (wantGr) this._showGrades(kid, subj, secs);
+  }
+
+  _showHomework(kid, text, subj, secs) {
+    const id = `${kid.p}_homework`;
+    const today = isoDay(new Date());
+    const onlyDay = /demain/i.test(text) ? isoDay(new Date(Date.now() + 864e5)) : /aujourd/i.test(text) ? today : null;
+    this._panel("hw", id, (el) => {
+      let list = (this._hass.states[id]?.attributes.homework || []).filter((w) => String(w.date) >= today);
+      if (onlyDay) list = list.filter((w) => String(w.date) === onlyDay);
+      if (subj.length) list = list.filter((w) => subj.includes(subjectName(w.subject)));
+      const todo = list.filter((w) => !w.done).length;
+      el.classList.toggle("ok", !todo);
+      el.classList.toggle("warn", !!todo);
+      el.querySelector(".pn-h").innerHTML = `${ICON_BOOK}<div><b>Devoirs · ${esc(kid.name)}</b>
+        <small>${onlyDay ? dayLabel(onlyDay) + " · " : ""}${todo ? `${todo} à faire` : list.length ? "✓ Tout est fait" : "✓ Rien à faire"}</small></div>`;
+      el.querySelector(".pn-l").innerHTML = list.slice(0, 6).map((w) => `
+        <div class="row sc ${w.done ? "done" : "todo"}" style="--sc:${esc(w.background_color || "var(--c)")}">
+          <span class="sd">${esc(dayLabel(String(w.date)))}</span>
+          <span class="rn"><b>${esc(subjectName(w.subject))}</b>${esc(w.short_description || w.description)}</span>
+          <span class="rv">${w.done ? "✓" : "à faire"}</span></div>`).join("") ||
+        `<div class="row sc done"><span class="rn">Aucun devoir 🎉</span></div>`;
+    }, () => [id], secs);
+  }
+
+  _showGrades(kid, subj, secs) {
+    const gid = `${kid.p}_grades`, aid = `${kid.p}_averages`, oid = `${kid.p}_overall_average`;
+    if (!this._hass.states[gid]) return;
+    this._panel("grades", gid, (el) => {
+      const h = this._hass;
+      const colors = {};
+      for (const a of h.states[aid]?.attributes.averages || []) colors[subjectName(a.subject)] = a;
+      let grades = h.states[gid]?.attributes.grades || [];
+      if (subj.length) grades = grades.filter((g) => subj.includes(subjectName(g.subject)));
+      const one = subj.length === 1 ? colors[subj[0]] : null;
+      const avg = one ? frNum(one.average) : frNum(h.states[oid]?.state);
+      const period = h.states[`${kid.p}_current_period`]?.state;
+      el.querySelector(".pn-h").innerHTML = `${ICON_GRADE}<div style="flex:1"><b>${one ? esc(subj[0]) : "Notes"} · ${esc(kid.name)}</b>
+        <small>${one ? `Classe ${esc(one.class)}` : esc(period || "Moyenne générale")}</small></div>
+        ${isNaN(avg) ? "" : `<span class="pn-big" style="color:${gradeColor(avg / 20)}">${avg.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</span>`}`;
+      el.querySelector(".pn-l").innerHTML = grades.slice(0, 5).map((g) => {
+        const n = frNum(g.grade), on = frNum(g.out_of);
+        const sn = subjectName(g.subject);
+        return `<div class="row sc" style="--sc:${esc(colors[sn]?.background_color || "var(--c)")}">
+          <span class="sd">${esc(dayLabel(String(g.date)))}</span>
+          <span class="rn"><b>${esc(sn)}</b>${esc(g.comment || "")}</span>
+          <span class="rv"><span class="gr" style="color:${gradeColor(n / on)}">${esc(g.grade)}</span>/${esc(g.out_of)}
+            <small>classe ${esc(g.class_average || "–")}</small></span></div>`;
+      }).join("") || `<div class="row sc"><span class="rn">Pas encore de note</span></div>`;
+    }, () => [gid, aid, oid], secs);
+  }
+
+  _showTimetable(kid, jour, text, secs) {
+    const h = this._hass;
+    const ids = { today: `${kid.p}_today_s_timetable`, tomorrow: `${kid.p}_tomorrow_s_timetable`, next: `${kid.p}_next_day_s_timetable` };
+    const j = typeof jour === "string" ? jour : "";
+    let pick;
+    if (/demain/i.test(j) || /demain/i.test(text)) pick = "tomorrow";
+    else if (/aujourd/i.test(j) || /aujourd/i.test(text)) pick = "today";
+    else if (/prochain/i.test(j)) pick = "next";
+    else {
+      const end = h.states[ids.today]?.attributes.day_end_at;
+      pick = (h.states[ids.today]?.attributes.lessons || []).length && end && new Date(end) > new Date() ? "today" : "next";
+    }
+    const id = ids[pick];
+    if (!h.states[id]) return;
+    this._panel("edt", id, (el) => {
+      const a = this._hass.states[id]?.attributes || {};
+      const lessons = [...(a.lessons || [])].sort((x, y) => String(x.start_at).localeCompare(String(y.start_at)) || x.canceled - y.canceled);
+      const start = a.day_start_at ? String(a.day_start_at) : null;
+      const iso = start ? start.slice(0, 10) : null;
+      const hm = (v) => (v ? String(v).slice(11, 16).replace(":", "h") : "");
+      const nowT = Date.now();
+      const cx = lessons.filter((l) => l.canceled).length;
+      el.querySelector(".pn-h").innerHTML = `${ICON_CLOCK}<div><b>${iso ? esc(dayLabel(iso, true)) : "Pas de cours"} · ${esc(kid.name)}</b>
+        <small>${start ? `${hm(a.day_start_at)} → ${hm(a.day_end_at)}` : ""}${cx ? ` · <span style="color:#ff6b7a">${cx} annulé${cx > 1 ? "s" : ""}</span>` : ""}</small></div>`;
+      el.querySelector(".pn-l").innerHTML = lessons.map((l) => {
+        const live = new Date(l.start_at).getTime() <= nowT && nowT < new Date(l.end_at).getTime() && !l.canceled;
+        const info = l.canceled ? "" : l.status && l.status !== "Cours normal" ? `<span class="info">${esc(l.status)}</span>` : "";
+        return `<div class="row sc${l.canceled ? " cx" : ""}${live ? " now" : ""}" style="--sc:${esc(l.background_color || "var(--c)")}">
+          <span class="sd">${esc(l.start_time || "")}</span>
+          <span class="rn"><b>${esc(subjectName(l.lesson))}</b>${info}</span>
+          <span class="rv">${l.canceled ? "Annulé" : esc(l.classroom ? `Salle ${l.classroom}` : "")}</span></div>`;
+      }).join("") || `<div class="row sc"><span class="rn">Aucun cours 🎉</span></div>`;
+    }, () => [id], secs);
+  }
+
   // Vignette « panneau » : une liste qui se met à jour avec les capteurs
-  _panel(kind, key, render, watched) {
+  _panel(kind, key, render, watched, seconds) {
     let el = this._widgets.querySelector(`.pn[data-kind="${kind}"]`);
     if (!el) {
       el = document.createElement("div");
@@ -1114,7 +1287,7 @@ class AvatarAssistantCard extends HTMLElement {
     el._render = render;
     el._watched = watched;
     el._sig = null;
-    this._armWidget(el, this._config.sensors_seconds);
+    this._armWidget(el, seconds || this._config.sensors_seconds);
     this._refreshPanel(el);
   }
 

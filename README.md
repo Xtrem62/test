@@ -78,6 +78,7 @@ views:
 | `weather_seconds` | `45` | Durée d'affichage de la météo |
 | `device_seconds` | `15` | Durée d'affichage des appareils pilotés |
 | `sensors_seconds` | `30` | Durée d'affichage des températures, ouvertures et de l'alarme |
+| `school_seconds` | `45` | Durée d'affichage des devoirs, notes et emploi du temps (Pronote) |
 | `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
@@ -165,5 +166,16 @@ Pendant la réponse, la carte lit les outils appelés par l'agent (allumer, éte
 - **Alarme** : bouclier qui pulse pendant l'armement, vert une fois armée, rouge si elle se déclenche.
 
 Ces capteurs sont lus par l'agent sans renvoyer leurs identifiants : la carte les choisit d'après la question.
+
+- **École** (intégration Pronote) : les capteurs `sensor.pronote_<élève>_…` sont trouvés tout seuls ; l'élève
+  dont le prénom est cité est choisi, sinon le premier.
+  - **Devoirs** (« Julian a des devoirs ? », « … pour demain ? ») : à faire en orange, faits en gris avec ✓.
+  - **Notes** (« ses notes », « il a eu combien en français ? ») : moyenne générale (ou de la matière) et
+    dernières notes, en vert, orange ou rouge, avec la moyenne de la classe.
+  - **Emploi du temps** (« il a quoi comme cours demain ? ») : heures, salles, changements de salle,
+    cours annulés barrés ; le cours en cours est surligné.
+
+  Pour que l'agent sache répondre, exposez-lui des scripts qui renvoient ces données (par exemple
+  `script.devoirs_julyan`, `script.notes_julyan`, `script.emploi_du_temps_julyan`).
 
 En plein écran sur une tablette à l'horizontale, les vignettes se rangent à droite de l'orbe.
