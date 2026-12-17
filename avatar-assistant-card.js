@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.5.0";
+const CARD_VERSION = "2.6.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -159,6 +159,111 @@ const STYLE = `
   .chip { font-size: .78em; padding: 3px 9px; border-radius: 12px;
           background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--primary-text-color); }
   .chip.ko { background: color-mix(in srgb, #ff5a6a 25%, transparent); }
+
+  /* Vignettes : météo en direct et appareils pilotés */
+  .wrap { position: relative; }
+  .widgets { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; width: 100%; max-width: 560px; }
+  .widgets:empty { display: none; }
+  .wg {
+    box-sizing: border-box; position: relative; overflow: hidden; color: var(--primary-text-color);
+    background: color-mix(in srgb, var(--card-background-color, #1c1f26) 72%, transparent);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); border-radius: 18px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    animation: wg-in .55s cubic-bezier(.2,1.3,.4,1) both; transition: border-color .6s;
+  }
+  .wg.out { animation: wg-out .45s ease-in both; }
+  @keyframes wg-in { from { opacity: 0; transform: translateY(14px) scale(.92); } }
+  @keyframes wg-out { to { opacity: 0; transform: translateY(10px) scale(.95); } }
+  .wg .x { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--secondary-text-color);
+           font-size: 18px; line-height: 1; cursor: pointer; padding: 4px; }
+  .wg .bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--c); opacity: .7;
+             transform-origin: left; animation: wg-bar linear both; }
+  @keyframes wg-bar { to { transform: scaleX(0); } }
+
+  .wx { width: 100%; max-width: 340px; padding: 14px 16px 12px; }
+  .wx-top { display: flex; align-items: center; gap: 12px; }
+  .wx-top .wi { width: 64px; height: 64px; flex: none; }
+  .wx-t { font-size: 2.2em; font-weight: 300; line-height: 1; }
+  .wx-c { font-size: .9em; color: var(--secondary-text-color); margin-top: 2px; }
+  .wx-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .78em; color: var(--secondary-text-color); margin: 10px 0 8px; }
+  .wx-meta b { color: var(--primary-text-color); font-weight: 500; }
+  .wx-fc { display: flex; justify-content: space-between; gap: 4px; border-top: 1px solid color-mix(in srgb, var(--c) 20%, transparent); padding-top: 8px; }
+  .wx-fc:empty { display: none; }
+  .wx-fc div { display: flex; flex-direction: column; align-items: center; font-size: .74em; color: var(--secondary-text-color); }
+  .wx-fc .wi { width: 28px; height: 28px; margin: 2px 0; }
+  .wx-fc b { color: var(--primary-text-color); font-weight: 500; font-size: 1.1em; }
+  .wx-loc { font-size: .7em; color: var(--secondary-text-color); margin-top: 8px; opacity: .8; }
+  .wx-loc::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #3ddc84;
+                    margin-right: 6px; vertical-align: middle; animation: title-dot 1.6s ease-in-out infinite; }
+
+  /* Icônes météo animées */
+  .wi { overflow: visible; }
+  .wi * { transform-box: fill-box; transform-origin: center; }
+  .wi .sun circle { fill: #ffc94a; }
+  .wi .rays { fill: none; stroke: #ffc94a; stroke-width: 3; stroke-linecap: round; animation: wi-spin 14s linear infinite; }
+  .wi .moon { fill: #f3e7b3; animation: wi-float 5s ease-in-out infinite alternate; }
+  .wi .cl { fill: #e3e9f2; animation: wi-drift 5s ease-in-out infinite alternate; }
+  .wi .cl.dark { fill: #9aa6b8; }
+  .wi .drops path { stroke: #5fb4ff; stroke-width: 3; stroke-linecap: round; animation: wi-drop 1.1s linear infinite; }
+  .wi .drops path:nth-child(2) { animation-delay: .35s; } .wi .drops path:nth-child(3) { animation-delay: .7s; }
+  .wi .flakes circle { fill: #fff; animation: wi-snow 2.4s linear infinite; }
+  .wi .flakes circle:nth-child(2) { animation-delay: .8s; } .wi .flakes circle:nth-child(3) { animation-delay: 1.6s; }
+  .wi .bolt { fill: #ffd84a; animation: wi-flash 2.6s steps(1) infinite; }
+  .wi .fog path, .wi .wind path { fill: none; stroke: #c7d0dc; stroke-width: 3; stroke-linecap: round; animation: wi-slide 3s ease-in-out infinite alternate; }
+  .wi .fog path:nth-child(2), .wi .wind path:nth-child(2) { animation-delay: -1.5s; }
+  @keyframes wi-spin { to { transform: rotate(360deg); } }
+  @keyframes wi-float { to { transform: translateY(-3px) rotate(-6deg); } }
+  @keyframes wi-drift { to { transform: translateX(3px); } }
+  @keyframes wi-drop { from { transform: translateY(-4px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(8px); opacity: 0; } }
+  @keyframes wi-snow { from { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } to { transform: translate(2px, 9px); opacity: 0; } }
+  @keyframes wi-flash { 0%, 100% { opacity: 1; } 8% { opacity: .15; } 12% { opacity: 1; } 16% { opacity: .2; } }
+  @keyframes wi-slide { from { transform: translateX(-3px); } to { transform: translateX(4px); } }
+
+  /* Appareils */
+  .dev { display: flex; align-items: center; gap: 12px; padding: 10px 34px 10px 12px; min-width: 210px; max-width: 340px; --lc: #ffd27a; }
+  .dev .di { width: 50px; height: 50px; flex: none; overflow: visible; }
+  .dev .di * { transform-box: fill-box; transform-origin: center; }
+  .dev .dn { font-weight: 500; font-size: .95em; }
+  .dev .ds { font-size: .8em; color: var(--secondary-text-color); margin-top: 2px; transition: color .4s; }
+  .dev.on .ds { color: var(--lc); }
+  .dev.dead { border-color: color-mix(in srgb, #ff5a6a 60%, transparent); }
+  .dev.dead .ds { color: #ff6b7a; }
+  .di .line { fill: none; stroke: var(--secondary-text-color); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: stroke .5s; }
+  .dev.on .di .line { stroke: var(--lc); }
+  .di .glass { fill: rgba(255,255,255,.06); stroke: var(--secondary-text-color); stroke-width: 2.5; transition: fill .5s, stroke .5s; }
+  .di .base { fill: var(--secondary-text-color); }
+  .di .glow { fill: var(--lc); opacity: 0; filter: blur(7px); transition: opacity .6s; }
+  .di .rays { fill: none; stroke: var(--lc); stroke-width: 3; stroke-linecap: round; opacity: 0; }
+  .dev.on .di .glass { fill: var(--lc); stroke: var(--lc); }
+  .dev.on .di .glow { opacity: calc(.25 + .45 * var(--lb, 1)); animation: di-burst .9s ease-out; }
+  .dev.on .di .rays { opacity: 1; animation: di-rays .9s ease-out; }
+  .dev.on .di .fanb { animation: wi-spin .9s linear infinite; }
+  .dev.on .di .pw { filter: drop-shadow(0 0 5px var(--lc)); }
+  .di .slats { transition: transform 1.4s cubic-bezier(.5,0,.3,1); transform-origin: top; }
+  .dev.on .di .slats { transform: scaleY(.18); }
+  .di .shackle { transition: transform .5s cubic-bezier(.3,1.6,.5,1); }
+  .dev:not(.on) .di .shackle { transform: translateY(-6px); }
+  .dev.on .di .spark { animation: di-twinkle 1.6s ease-in-out infinite; fill: var(--lc); }
+  @keyframes di-burst { 0% { opacity: 0; transform: scale(.4); } 35% { opacity: 1; transform: scale(1.35); } }
+  @keyframes di-rays { 0% { opacity: 0; transform: scale(.6); } 40% { opacity: 1; transform: scale(1.15); } }
+  @keyframes di-twinkle { 50% { transform: scale(.7) rotate(20deg); opacity: .7; } }
+
+  /* Plein écran à l'horizontale (tablette murale) : les vignettes se rangent à droite de l'orbe */
+  @media (orientation: landscape) {
+    :host([fullscreen]) .widgets {
+      position: absolute; right: 3vw; top: 50%; transform: translateY(-50%);
+      flex-direction: column; align-items: stretch; width: min(340px, 30vw); max-width: none;
+    }
+  }
+  /* À la verticale : l'orbe rétrécit pour laisser la place aux vignettes */
+  @media (orientation: portrait) {
+    :host([fullscreen]) .wrap:has(.widgets > *) { justify-content: flex-start; padding-top: 12px; }
+    :host([fullscreen]) .wrap:has(.widgets > *) .stage { width: min(58vw, 30vh); }
+    :host([fullscreen]) .widgets .dev { flex: 1 1 40%; min-width: 0; }
+  }
+  .stage { transition: width .6s cubic-bezier(.3,1,.4,1); }
+  @media (prefers-reduced-motion: reduce) { .wg, .wi *, .di * { animation: none !important; } }
 
   .controls { display: flex; gap: 8px; width: 100%; align-items: center; margin-top: 4px; }
   .controls input {
@@ -344,6 +449,70 @@ const ICON_MIC = `<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0
 const ICON_STOP = `<svg viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg>`;
 const ICON_SEND = `<svg viewBox="0 0 24 24"><path d="M3 20.5 21 12 3 3.5v6.6L15 12 3 13.9z"/></svg>`;
 
+// ---------- Vignettes météo et appareils ----------
+const WX_LABELS = {
+  "clear-night": "Nuit dégagée", cloudy: "Nuageux", exceptional: "Exceptionnel", fog: "Brouillard", hail: "Grêle",
+  lightning: "Orages", "lightning-rainy": "Orages et pluie", partlycloudy: "Éclaircies", pouring: "Averses",
+  rainy: "Pluie", snowy: "Neige", "snowy-rainy": "Neige et pluie", sunny: "Ensoleillé", windy: "Venteux",
+  "windy-variant": "Venteux et nuageux",
+};
+// Demandes de météo reconnues dans la phrase, si l'agent n'a pas appelé l'outil météo.
+const WX_WORDS = /m[ée]t[ée]o|quel temps|temps qu.il fait|pr[ée]visions?|va.t.il (pleuvoir|neiger)|pleuvoir|il pleut|neiger|parapluie/i;
+
+const _SUN = `<g class="sun"><g class="rays"><path d="M32 7v6M32 51v6M7 32h6M51 32h6M14.3 14.3l4.2 4.2M45.5 45.5l4.2 4.2M14.3 49.7l4.2-4.2M45.5 18.5l4.2-4.2"/></g><circle cx="32" cy="32" r="11"/></g>`;
+const _MOON = `<path class="moon" d="M38 11a21 21 0 1 0 15 31 17 17 0 0 1-15-31z"/>`;
+const _CLOUD = (dark) => `<path class="cl${dark ? " dark" : ""}" d="M19 50h27a11 11 0 0 0 1-22 15 15 0 0 0-28-3 12.5 12.5 0 0 0 0 25z"/>`;
+function weatherIcon(cond) {
+  const svg = (b) => `<svg class="wi" viewBox="0 0 64 64">${b}</svg>`;
+  const behind = (x) => `<g transform="translate(-9 -11) scale(.85)">${x}</g>`;
+  const drops = `<g class="drops"><path d="M24 54l-2 6"/><path d="M33 54l-2 6"/><path d="M42 54l-2 6"/></g>`;
+  const flakes = `<g class="flakes"><circle cx="24" cy="56" r="2.2"/><circle cx="33" cy="57" r="2.2"/><circle cx="42" cy="56" r="2.2"/></g>`;
+  const bolt = `<path class="bolt" d="M35 44l-8 11h6l-3 8 10-12h-6l4-7z"/>`;
+  switch (cond) {
+    case "sunny": return svg(_SUN);
+    case "clear-night": return svg(_MOON);
+    case "partlycloudy": return svg(behind(_SUN) + _CLOUD());
+    case "cloudy": return svg(`<g transform="translate(-7 -8) scale(.8)">${_CLOUD(true)}</g>` + _CLOUD());
+    case "rainy": return svg(_CLOUD() + drops);
+    case "pouring": return svg(_CLOUD(true) + drops + `<g class="drops" transform="translate(5 -3)"><path d="M24 54l-2 6"/><path d="M33 54l-2 6"/></g>`);
+    case "snowy": case "hail": return svg(_CLOUD() + flakes);
+    case "snowy-rainy": return svg(_CLOUD() + `<g class="drops"><path d="M24 54l-2 6"/><path d="M42 54l-2 6"/></g><g class="flakes"><circle cx="33" cy="57" r="2.2"/></g>`);
+    case "lightning": case "lightning-rainy": return svg(_CLOUD(true) + bolt + (cond === "lightning-rainy" ? drops : ""));
+    case "fog": return svg(_CLOUD(true) + `<g class="fog"><path d="M14 55h36"/><path d="M20 61h28"/></g>`);
+    case "windy": case "windy-variant":
+      return svg((cond === "windy-variant" ? _CLOUD(true) : "") + `<g class="wind"><path d="M8 26h30a7 7 0 1 0-7-7"/><path d="M8 38h40a7 7 0 1 1-7 7"/></g>`);
+    default: return svg(_CLOUD());
+  }
+}
+
+const DEVICE_DOMAINS = ["light", "switch", "input_boolean", "fan", "cover", "lock", "climate", "media_player", "scene", "alarm_control_panel"];
+function deviceIcon(domain) {
+  const svg = (b) => `<svg class="di" viewBox="0 0 64 64">${b}</svg>`;
+  switch (domain) {
+    case "light":
+      return svg(`<circle class="glow" cx="32" cy="25" r="19"/>
+        <g class="rays"><path d="M32 1v5M11 9l4 4M53 9l-4 4M3 27h5M56 27h5"/></g>
+        <path class="glass" d="M32 9a15.5 15.5 0 0 0-8.9 28.2c1.7 1.3 2.7 3.3 2.7 5.4V45h12.4v-2.4c0-2.1 1-4.1 2.7-5.4A15.5 15.5 0 0 0 32 9z"/>
+        <rect class="base" x="25.5" y="48" width="13" height="3.6" rx="1.6"/><rect class="base" x="27.5" y="54" width="9" height="3.6" rx="1.6"/>`);
+    case "fan":
+      return svg(`<circle class="glow" cx="32" cy="32" r="20"/><g class="fanb"><path class="line" d="M32 32c-2-9 0-18 7-18 6 0 6 9-7 18zM32 32c9-3 18 1 17 8-1 6-10 3-17-8zM32 32c-5 8-14 12-18 6-3-5 6-9 18-6z"/></g><circle class="base" cx="32" cy="32" r="3"/>`);
+    case "cover":
+      return svg(`<rect class="line" x="11" y="8" width="42" height="48" rx="3"/><g class="slats"><path class="line" d="M15 16h34M15 24h34M15 32h34M15 40h34M15 48h34"/></g>`);
+    case "lock":
+      return svg(`<circle class="glow" cx="32" cy="40" r="18"/><path class="line shackle" d="M22 29v-7a10 10 0 0 1 20 0v7"/><rect class="line" x="15" y="29" width="34" height="27" rx="5"/><circle class="base" cx="32" cy="42" r="3.5"/>`);
+    case "climate":
+      return svg(`<circle class="glow" cx="32" cy="46" r="14"/><path class="line" d="M26 37V12a6 6 0 0 1 12 0v25a11 11 0 1 1-12 0z"/><path class="line" d="M32 22v24"/>`);
+    case "media_player":
+      return svg(`<circle class="glow" cx="32" cy="32" r="20"/><path class="line" d="M24 46V16l24-5v30"/><circle class="line" cx="18" cy="46" r="6"/><circle class="line" cx="42" cy="41" r="6"/>`);
+    case "scene":
+      return svg(`<path class="spark" d="M32 6l5 15 15 5-15 5-5 15-5-15-15-5 15-5z"/><path class="spark" d="M50 40l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>`);
+    case "alarm_control_panel":
+      return svg(`<circle class="glow" cx="32" cy="32" r="20"/><path class="line" d="M32 6l21 8v14c0 14-9 25-21 30C20 53 11 42 11 28V14z"/><path class="line" d="M23 32l7 7 12-13"/>`);
+    default:
+      return svg(`<circle class="glow" cx="32" cy="34" r="20"/><g class="pw"><path class="line" d="M21 18a19 19 0 1 0 22 0"/><path class="line" d="M32 9v22"/></g>`);
+  }
+}
+
 class AvatarAssistantCard extends HTMLElement {
   constructor() {
     super();
@@ -373,6 +542,10 @@ class AvatarAssistantCard extends HTMLElement {
       wake_sound: true, // petit bip quand le mot d'activation est entendu
       silence_seconds: 1.4, // après le mot d'activation : silence qui termine la phrase
       keep_screen_on: false, // tablette murale : empêche l'écran de s'éteindre (si le navigateur le permet)
+      show_widgets: true, // vignettes météo et appareils pendant les réponses
+      weather_entity: null, // entité météo de la vignette (sinon celle utilisée par l'assistant)
+      weather_seconds: 120, // durée d'affichage de la météo
+      device_seconds: 30, // durée d'affichage des appareils pilotés
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -389,6 +562,7 @@ class AvatarAssistantCard extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     this._watchConnection();
+    if (this._widgets) this._refreshWidgets();
     if (first && this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
     if (first) this._keepAwake();
   }
@@ -457,6 +631,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (this._onVisibility) document.removeEventListener("visibilitychange", this._onVisibility);
     this._onVisibility = null;
     this._unwatchConnection();
+    if (this._widgets) [...this._widgets.children].forEach((el) => this._dropWidget(el, true));
     this._wakeLock?.release().catch(() => {});
     this._wakeLock = null;
     clearTimeout(this._wakeTimer);
@@ -474,6 +649,7 @@ class AvatarAssistantCard extends HTMLElement {
           <div class="you"></div>
           <div class="bubble" aria-live="polite"></div>
           <div class="chips"></div>
+          <div class="widgets"></div>
           <form class="controls">
             <input type="text" placeholder="Écrire un message…" enterkeyhint="send" autocomplete="off"/>
             <button type="submit" class="send" aria-label="Envoyer">${ICON_SEND}</button>
@@ -487,6 +663,7 @@ class AvatarAssistantCard extends HTMLElement {
     this._bubble = $(".bubble");
     this._you = $(".you");
     this._chips = $(".chips");
+    this._widgets = $(".widgets");
     this._hint = $(".hint");
     this._form = $("form");
     this._input = $("input");
@@ -554,11 +731,208 @@ class AvatarAssistantCard extends HTMLElement {
         c.className = "chip" + (ko || dead ? " ko" : "");
         c.textContent = dead ? `⚠ ${name} : hors ligne` : (ko ? "✕ " : "✓ ") + name;
         if (dead) offline.push(name);
+        if (!ko && this._devShown?.includes(t.id)) return; // déjà en vignette
         this._chips.appendChild(c);
       });
     add(data.success, false);
     add(data.failed, true);
     return offline;
+  }
+
+  // ---------- Vignettes ----------
+  // Pendant la réponse, l'agent appelle des outils (allumer, météo…) : on lit leurs résultats
+  // pour savoir quels appareils ont été pilotés et si la météo a été demandée.
+  _toolEvent(run, delta) {
+    if (!delta) return;
+    for (const call of delta.tool_calls || []) {
+      const dom = call.tool_args?.domain;
+      if (/weather/i.test(call.tool_name || "") || dom === "weather" || (Array.isArray(dom) && dom.includes("weather")))
+        run.weather = true;
+    }
+    if (delta.role !== "tool_result") return;
+    const res = delta.tool_result || delta.result?.data || {};
+    const ids = (res.data?.success || []).map((t) => t.id).filter(Boolean);
+    const wx = ids.find((id) => id.startsWith("weather."));
+    if (wx || /weather/i.test(delta.tool_name || "")) {
+      run.weather = true;
+      if (wx) run.weatherEntity = wx;
+    }
+    if (/^intent__Hass(Turn|Light|Set|Toggle|Fan|Vacuum|Media|Climate|Cover)|^script__/.test(delta.tool_name || "") || !wx)
+      this._showDevices(run, ids);
+  }
+
+  _showDevices(run, ids) {
+    if (!this._config.show_widgets) return;
+    ids = [...new Set(ids)].filter((id) => id && DEVICE_DOMAINS.includes(id.split(".")[0]) && this._hass?.states?.[id]);
+    if (!ids.length) return;
+    run.devShown = true;
+    ids = [...new Set([...(run.devIds || []), ...ids])].slice(0, 4);
+    run.devIds = ids;
+    this._devShown = ids;
+    this._widgets.querySelectorAll(".dev").forEach((el) => {
+      if (!ids.includes(el.dataset.id)) this._dropWidget(el);
+    });
+    for (const id of ids) {
+      let el = this._widgets.querySelector(`.dev[data-id="${CSS.escape(id)}"]`);
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "wg dev";
+        el.dataset.id = id;
+        el.innerHTML = `${deviceIcon(id.split(".")[0])}<div><div class="dn"></div><div class="ds"></div></div>
+          <button class="x" aria-label="Fermer">×</button><div class="bar"></div>`;
+        el.querySelector(".x").addEventListener("click", () => this._dropWidget(el));
+        this._widgets.prepend(el);
+      }
+      this._armWidget(el, this._config.device_seconds);
+      el._st = null;
+      this._refreshDevice(el);
+    }
+  }
+
+  _refreshDevice(el) {
+    const id = el.dataset.id;
+    const st = this._hass?.states?.[id];
+    if (!st || st === el._st) return;
+    el._st = st;
+    const [domain] = id.split(".");
+    const a = st.attributes || {};
+    const s = st.state;
+    const dead = s === "unavailable" || s === "unknown";
+    const on = !dead && (
+      domain === "cover" ? s === "open" || s === "opening" :
+      domain === "lock" ? s === "locked" || s === "locking" :
+      domain === "climate" ? s !== "off" :
+      domain === "media_player" ? !["off", "standby"].includes(s) :
+      domain === "alarm_control_panel" ? s.startsWith("armed") || s === "arming" || s === "triggered" :
+      domain === "scene" ? true : s === "on");
+    const pct = (v) => `${Math.round(v)} %`;
+    let label;
+    if (dead) label = "Hors ligne : rien n'a changé";
+    else if (domain === "light") label = on ? (a.brightness != null ? `Allumé · ${pct(a.brightness / 2.55)}` : "Allumé") : "Éteint";
+    else if (domain === "fan") label = on ? (a.percentage ? `En marche · ${pct(a.percentage)}` : "En marche") : "Arrêté";
+    else if (domain === "cover")
+      label = ({ open: "Ouvert", closed: "Fermé", opening: "Ouverture…", closing: "Fermeture…" }[s] || s) +
+        (a.current_position != null && s !== "closed" ? ` · ${pct(a.current_position)}` : "");
+    else if (domain === "lock") label = { locked: "Verrouillé", unlocked: "Déverrouillé", locking: "Verrouillage…", unlocking: "Déverrouillage…", open: "Ouvert" }[s] || s;
+    else if (domain === "climate") label = on ? `En marche${a.temperature != null ? ` · consigne ${a.temperature}°` : ""}` : "Arrêté";
+    else if (domain === "media_player") label = { playing: "Lecture", paused: "En pause", off: "Éteint", standby: "En veille" }[s] || "Allumé";
+    else if (domain === "scene") label = "Scène activée";
+    else if (domain === "alarm_control_panel")
+      label = s === "triggered" ? "ALARME DÉCLENCHÉE" : s === "arming" ? "Armement…" : s === "disarmed" ? "Désarmée" : on ? "Armée" : s;
+    else label = on ? "Allumé" : "Éteint";
+    // Couleur réelle de la lampe quand elle est connue
+    let lc = domain === "light" ? "#ffd27a" : domain === "lock" ? "#3ddc84" : domain === "alarm_control_panel" ? "#ff8a3d" : "var(--c)";
+    if (domain === "light" && Array.isArray(a.rgb_color)) {
+      const [r, g, b] = a.rgb_color;
+      lc = `rgb(${Math.max(r, 60)}, ${Math.max(g, 60)}, ${Math.max(b, 60)})`;
+    }
+    el.style.setProperty("--lc", lc);
+    el.style.setProperty("--lb", a.brightness != null ? (0.3 + (0.7 * a.brightness) / 255).toFixed(2) : "1");
+    el.classList.toggle("dead", dead);
+    el.classList.toggle("on", on);
+    el.querySelector(".dn").textContent = (a.friendly_name || id).trim();
+    el.querySelector(".ds").textContent = label;
+  }
+
+  async _showWeather(entity) {
+    if (!this._config.show_widgets || !this._hass) return;
+    const states = this._hass.states;
+    const ids = Object.keys(states).filter((id) => id.startsWith("weather."));
+    entity = this._config.weather_entity || (states[entity] ? entity : null) ||
+      ids.find((id) => id !== "weather.home") || ids[0];
+    if (!entity || !states[entity]) return;
+    let el = this._widgets.querySelector(".wx");
+    if (el && el.dataset.id !== entity) { this._dropWidget(el, true); el = null; }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "wg wx";
+      el.dataset.id = entity;
+      el.innerHTML = `<button class="x" aria-label="Fermer">×</button>
+        <div class="wx-top"><span class="wx-ic"></span><div><div class="wx-t"></div><div class="wx-c"></div></div></div>
+        <div class="wx-meta"></div><div class="wx-fc"></div><div class="wx-loc"></div><div class="bar"></div>`;
+      el.querySelector(".x").addEventListener("click", () => this._dropWidget(el));
+      this._widgets.append(el);
+      this._subscribeForecast(el, entity);
+    }
+    this._armWidget(el, this._config.weather_seconds);
+    el._st = null;
+    this._refreshWeather(el);
+  }
+
+  async _subscribeForecast(el, entity) {
+    const feats = this._hass.states[entity]?.attributes?.supported_features || 0;
+    const type = feats & 2 ? "hourly" : feats & 1 ? "daily" : feats & 4 ? "twice_daily" : null;
+    if (!type) return;
+    try {
+      const unsub = await this._hass.connection.subscribeMessage(
+        (ev) => { el._fc = { type, list: ev.forecast || [] }; el._st = null; this._refreshWeather(el); },
+        { type: "weather/subscribe_forecast", entity_id: entity, forecast_type: type },
+        { resubscribe: true }
+      );
+      if (!el.isConnected) unsub(); else el._unsub = unsub;
+    } catch (e) {}
+  }
+
+  _refreshWeather(el) {
+    const st = this._hass?.states?.[el.dataset.id];
+    if (!st || st === el._st) return;
+    el._st = st;
+    const a = st.attributes || {};
+    const n = (v, d = 1) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d });
+    if (el._cond !== st.state) {
+      el._cond = st.state;
+      el.querySelector(".wx-ic").innerHTML = weatherIcon(st.state);
+    }
+    el.querySelector(".wx-t").textContent = a.temperature != null ? `${n(a.temperature)}°` : "–";
+    el.querySelector(".wx-c").textContent = WX_LABELS[st.state] || st.state;
+    const meta = [];
+    if (a.apparent_temperature != null) meta.push(["Ressenti", `${n(a.apparent_temperature, 0)}°`]);
+    if (a.humidity != null) meta.push(["Humidité", `${n(a.humidity, 0)} %`]);
+    if (a.wind_speed != null) meta.push(["Vent", `${n(a.wind_speed, 0)} ${a.wind_speed_unit || "km/h"}`]);
+    if (a.precipitation != null) meta.push(["Pluie", `${n(a.precipitation)} ${a.precipitation_unit || "mm"}`]);
+    el.querySelector(".wx-meta").innerHTML = meta.map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("");
+    const fc = el._fc;
+    const box = el.querySelector(".wx-fc");
+    if (fc?.list?.length) {
+      const now = Date.now();
+      const items = fc.list.filter((f) => new Date(f.datetime).getTime() > now - 30 * 60000).slice(0, 5);
+      const days = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+      box.innerHTML = items.map((f) => {
+        const d = new Date(f.datetime);
+        const lbl = fc.type === "hourly" ? `${d.getHours()} h` : days[d.getDay()];
+        return `<div><span>${lbl}</span>${weatherIcon(f.condition)}<b>${f.temperature != null ? n(f.temperature, 0) + "°" : "–"}</b></div>`;
+      }).join("");
+    } else box.innerHTML = "";
+    const name = (a.friendly_name || "").trim();
+    el.querySelector(".wx-loc").textContent = `${name ? name + " · " : ""}en direct`;
+  }
+
+  // Compte à rebours avant disparition (la barre fine en bas de la vignette)
+  _armWidget(el, seconds) {
+    clearTimeout(el._timer);
+    el.classList.remove("out");
+    const bar = el.querySelector(".bar");
+    bar.style.animation = "none";
+    void bar.offsetWidth; // relance l'animation
+    bar.style.animation = "";
+    bar.style.animationDuration = `${seconds}s`;
+    el._timer = setTimeout(() => this._dropWidget(el), seconds * 1000);
+  }
+
+  _dropWidget(el, now) {
+    clearTimeout(el._timer);
+    if (el._unsub) { Promise.resolve(el._unsub()).catch(() => {}); el._unsub = null; }
+    if (el.classList.contains("dev")) this._devShown = (this._devShown || []).filter((id) => id !== el.dataset.id);
+    if (now) return el.remove();
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 450);
+  }
+
+  _refreshWidgets() {
+    for (const el of this._widgets.children) {
+      if (el.classList.contains("dev")) this._refreshDevice(el);
+      else if (el.classList.contains("wx")) this._refreshWeather(el);
+    }
   }
 
   // ---------- Orbe ----------
@@ -1145,6 +1519,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (!this._hass) return this._showError("Home Assistant n'est pas encore connecté.");
     const run = { handlerId: null, audioEnded: false, played: false, speech: "", unsub: null };
     run.wake = opts.start_stage === "wake_word";
+    run.text = opts.input?.text || "";
     this._run = run;
     const msg = {
       type: "assist_pipeline/run",
@@ -1199,10 +1574,12 @@ class AvatarAssistantCard extends HTMLElement {
         break;
       case "stt-end":
         this._endAudioStream();
+        run.text = d.stt_output?.text || "";
         this._you.textContent = d.stt_output?.text ? `« ${d.stt_output.text} »` : "";
         this._setState("thinking");
         break;
       case "intent-progress":
+        this._toolEvent(run, d.chat_log_delta);
         if (d.chat_log_delta?.content) {
           run.speech += d.chat_log_delta.content;
           this._setBubble(run.speech);
@@ -1217,6 +1594,8 @@ class AvatarAssistantCard extends HTMLElement {
         const speech = resp.speech?.plain?.speech;
         if (speech) this._setBubble(speech);
         this._spoken = true;
+        if (!run.devShown) this._showDevices(run, (resp.data?.success || []).map((t) => t.id));
+        if (run.weather || WX_WORDS.test(run.text || "")) this._showWeather(run.weatherEntity);
         const offline = this._setChips(resp.data);
         if (offline.length) {
           this._setBubble(

@@ -73,6 +73,10 @@ views:
 | `wake_sound` | `true` | Petit bip quand le mot d'activation est entendu |
 | `silence_seconds` | `1.4` | Après le mot d'activation : silence (en secondes) qui marque la fin de la phrase. Augmentez si la phrase est coupée |
 | `keep_screen_on` | `false` | Tablette murale : demande au navigateur de ne pas éteindre l'écran (API Wake Lock, si elle est prise en charge) |
+| `show_widgets` | `true` | Vignettes animées pendant les réponses : météo en direct, appareils allumés/éteints |
+| `weather_entity` | auto | Entité météo de la vignette (sinon celle que l'assistant a consultée) |
+| `weather_seconds` | `120` | Durée d'affichage de la météo |
+| `device_seconds` | `30` | Durée d'affichage des appareils pilotés |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
 Exemple complet :
@@ -143,3 +147,13 @@ est dessinée à 30 images/s pour moins chauffer.
 Dans l'app Home Assistant de la tablette : **Paramètres → Compagnon → Paramètres de l'app** → activer
 « Garder l'écran allumé », et autoriser le micro et la lecture audio. La veille s'arrête quand l'écran
 s'éteint et reprend quand il se rallume.
+
+## Vignettes météo et appareils
+
+Pendant la réponse, la carte lit les outils appelés par l'agent (allumer, éteindre, météo…) :
+- **Appareil piloté** : une vignette avec une icône animée (ampoule qui s'allume dans la couleur réelle de la
+  lampe, volet, cadenas, ventilateur…) et l'état réel, mis à jour en direct. En rouge si l'appareil est hors ligne.
+- **Météo** : une carte en direct (icône animée, température, ressenti, humidité, vent, prochaines heures) qui
+  reste `weather_seconds` secondes. Une barre fine montre le temps restant ; la croix la ferme.
+
+En plein écran sur une tablette à l'horizontale, les vignettes se rangent à droite de l'orbe.
