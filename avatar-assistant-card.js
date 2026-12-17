@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.7.1";
+const CARD_VERSION = "2.7.2";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -1672,6 +1672,7 @@ class AvatarAssistantCard extends HTMLElement {
       for (let i = 0; i < samples.length; i += 4) sum += (samples[i] / 32768) ** 2;
       const rms = Math.sqrt(sum / Math.ceil(samples.length / 4));
       mic.chunks++;
+      mic.max = Math.max(mic.max || 0, rms);
       if (this._state === "listening") {
         mic.peak = Math.max(mic.peak, rms);
         this._micLevel = Math.max(this._micLevel || 0, rms * 8);
@@ -1686,6 +1687,7 @@ class AvatarAssistantCard extends HTMLElement {
       if (run.wake) this._endpoint(run, rms); // après l'envoi : ce bloc fait partie de la phrase
     };
     this._mic = mic;
+    this._silenceCheck(mic, rec);
     if (wake) {
       // La veille dure jusqu'au mot d'activation (relancée chaque heure par sécurité).
       // no_vad : c'est la carte qui décide de la fin de la phrase (voir _endpoint).
@@ -1736,12 +1738,24 @@ class AvatarAssistantCard extends HTMLElement {
     }
   }
 
+  // Un micro coupé par Android (accès au micro désactivé, ou pris par une autre appli)
+  // envoie un silence absolu : la veille et la dictée n'entendent alors jamais rien.
+  _silenceCheck(mic, rec) {
+    clearTimeout(this._silenceTimer);
+    this._silenceTimer = setTimeout(() => {
+      if (rec !== this._recorder || !mic.chunks || mic.max > 0) return;
+      this._hint.textContent =
+        "⚠ Le micro ne capte rien : vérifiez l'accès au micro de la tablette (ou une autre appli qui l'utilise)";
+    }, 4000);
+  }
+
   // Diagnostic : prévenir si le micro n'envoie rien ou seulement du silence
   _micCheckStart(mic) {
     clearTimeout(this._micCheck);
     this._micCheck = setTimeout(() => {
       if (this._state !== "listening") return;
       if (!mic.chunks) this._hint.textContent = "⚠ Le micro n'envoie aucun son";
+      else if (!mic.max) return; // déjà signalé par _silenceCheck
       else if (mic.peak < 0.003) this._hint.textContent = "⚠ Je n'entends que du silence. Le micro est-il autorisé ?";
     }, 2500);
   }
