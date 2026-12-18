@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.14.0";
+const CARD_VERSION = "2.15.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -281,6 +281,12 @@ const STYLE = `
   .row.open .ri .leaf { animation: leaf-open .9s cubic-bezier(.3,1.4,.5,1) .2s both; fill: color-mix(in srgb, #ffb547 35%, transparent); stroke: #ffb547; }
   @keyframes leaf-open { from { transform: none; } to { transform: perspective(60px) rotateY(55deg); } }
   .row.open .ri { filter: drop-shadow(0 0 5px rgba(255,181,71,.6)); }
+  .ri.bulb .gl { fill: color-mix(in srgb, #ffd257 45%, transparent); stroke: #ffd257; stroke-width: 2.2; }
+  .ri.bulb .base { fill: none; stroke: var(--secondary-text-color); stroke-width: 2.2; stroke-linecap: round; }
+  .ri.bulb:not(.off) { filter: drop-shadow(0 0 6px rgba(255,210,87,.7)); }
+  .ri.bulb.off .gl { fill: none; stroke: var(--secondary-text-color); }
+  .pn.lit .pn-h small { color: #ffd257; }
+  .row.lit .rv { color: #ffd257; font-weight: 500; }
   .ri .tube { fill: none; stroke: var(--secondary-text-color); stroke-width: 3; }
   .ri .merc { fill: var(--tc2, #3ddc84); transform-origin: bottom; transition: transform 1s, fill .6s; }
   .ri .drop { fill: #5fb4ff; }
@@ -580,6 +586,8 @@ function weatherIcon(cond) {
 // Questions sur les capteurs : l'agent les lit sans renvoyer leurs identifiants, on se fie à la phrase.
 const CLIMATE_WORDS = /temp[ée]rature|humidit[ée]|degr[ée]s|fait.il (chaud|froid|combien)|il fait (chaud|froid|combien)|thermom/i;
 const OUTSIDE_WORDS = /dehors|ext[ée]rieur|jardin/i;
+const LIGHT_WORDS = /lumi[eè]res?|lampes?|[ée]clairages?|lustres?|\bled\b|\bspots?\b/i;
+const LIGHT_STATE_WORDS = /allum|[ée]tein/i;
 const OPEN_WORDS = /fen[êe]tres?|\bportes?\b|portail|baie|ouvert|ouverture/i;
 const ALARM_WORDS = /alarme|alarm/i;
 const HW_WORDS = /devoirs?|travail (a|à) faire|le[çc]ons?|r[ée]viser|contr[ôo]les?|interros?|[ée]valuations?/i;
@@ -621,6 +629,7 @@ const norm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u
 const ICON_OPEN = (door) => door
   ? `<svg class="ri" viewBox="0 0 32 32"><rect class="fr" x="7" y="3" width="18" height="27" rx="1.5"/><rect class="leaf" x="9" y="5" width="14" height="23" rx="1"/></svg>`
   : `<svg class="ri" viewBox="0 0 32 32"><rect class="fr" x="3" y="5" width="26" height="22" rx="2"/><rect class="leaf" x="5.5" y="7.5" width="10" height="17"/><rect class="leaf" x="16.5" y="7.5" width="10" height="17" style="transform-origin:right"/></svg>`;
+const ICON_BULB = (on) => `<svg class="ri bulb${on ? "" : " off"}" viewBox="0 0 32 32"><path class="gl" d="M16 3.5a8.5 8.5 0 0 0-5.2 15.2c1 .8 1.6 2 1.6 3.3V23h7.2v-1c0-1.3.6-2.5 1.6-3.3A8.5 8.5 0 0 0 16 3.5z"/><path class="base" d="M12.5 26h7M14 29h4"/></svg>`;
 const ICON_THERMO = `<svg class="ri" viewBox="0 0 32 32"><path class="tube" d="M13 19V6a3 3 0 0 1 6 0v13a6 6 0 1 1-6 0z"/><rect class="merc" x="14.5" y="8" width="3" height="14" rx="1.5"/><circle class="merc" cx="16" cy="24" r="3.6"/></svg>`;
 const ICON_DROP = `<svg viewBox="0 0 16 16" width="11" height="11" style="vertical-align:-1px"><path class="drop" fill="#5fb4ff" d="M8 1C6 5 3 7.5 3 10.5a5 5 0 0 0 10 0C13 7.5 10 5 8 1z"/></svg>`;
 const tempColor = (t) => (t < 16 ? "#5fb4ff" : t < 19 ? "#4fd1c5" : t < 23 ? "#3ddc84" : t < 26 ? "#ffb547" : "#ff6b5a");
@@ -1113,6 +1122,8 @@ class AvatarAssistantCard extends HTMLElement {
       this._showWeather(run.weatherEntity);
     else if (CLIMATE_WORDS.test(text)) this._showClimate(text);
     if (OPEN_WORDS.test(text)) this._showOpenings(text);
+    // « Quelles lumières sont allumées ? » : la liste en carte (pas pour un ordre, déjà montré)
+    if (LIGHT_WORDS.test(text) && LIGHT_STATE_WORDS.test(text) && !run.devShown) this._showLights(text);
     if (ALARM_WORDS.test(text) && !(run.devIds || []).some((id) => id.startsWith("alarm_control_panel."))) {
       const id = this._alarmEntity();
       if (id) this._showDevices(run, [id]);
@@ -1402,6 +1413,32 @@ class AvatarAssistantCard extends HTMLElement {
           <span class="rv">${dead ? "hors ligne" : st.state === "on" ? "Ouverte" : "Fermée"}</span></div>`;
       }).join("") + (rest ? `<div class="row">${ICON_OPEN(false)}<span class="rn">${shown.length ? "Les autres" : "Toutes les ouvertures"}</span>
           <span class="rv" style="color:#3ddc84">✓ ${rest} fermée${rest > 1 ? "s" : ""}</span></div>` : "");
+    }, () => ids);
+  }
+
+  _showLights(text) {
+    const h = this._hass;
+    let ids = Object.keys(h.states).filter((id) => id.startsWith("light.") && !h.states[id].attributes.entity_id
+      && !["unavailable", "unknown"].includes(h.states[id].state));
+    const want = this._areasIn(text);
+    if (want.length) {
+      const inArea = ids.filter((id) => want.includes(this._areaOf(id)?.id));
+      if (inArea.length) ids = inArea;
+    }
+    if (!ids.length) return;
+    this._panel("lights", ids, (el) => {
+      const on = ids.filter((id) => this._hass.states[id]?.state === "on");
+      el.classList.toggle("lit", !!on.length);
+      el.classList.toggle("ok", !on.length);
+      el.querySelector(".pn-h").innerHTML = `${ICON_BULB(on.length)}<div><b>Lumières</b>
+        <small>${on.length ? `${on.length} allumée${on.length > 1 ? "s" : ""}` : "✓ Tout est éteint"}</small></div>`;
+      const shown = on.slice(0, 8);
+      const name = (id) => esc((this._hass.states[id]?.attributes.friendly_name || id).trim());
+      el.querySelector(".pn-l").innerHTML = shown.map((id) => {
+        const b = this._hass.states[id]?.attributes.brightness;
+        return `<div class="row lit">${ICON_BULB(true)}<span class="rn">${name(id)}</span>
+          <span class="rv">${b ? Math.round((b / 255) * 100) + " %" : "Allumée"}</span></div>`;
+      }).join("") + (on.length > shown.length ? `<div class="row">${ICON_BULB(true)}<span class="rn">et ${on.length - shown.length} autre${on.length - shown.length > 1 ? "s" : ""}</span><span class="rv"></span></div>` : "");
     }, () => ids);
   }
 
