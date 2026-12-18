@@ -83,6 +83,7 @@ views:
 | `trash_day` | — | Jour de collecte des poubelles (`mon`, `tue`… `sun`) : rappel la veille au soir et le matin même |
 | `ignore_entities` | `[]` | Capteurs d'ouverture à ne jamais montrer (capteur douteux) |
 | `announce_entity` | `input_text.jarvis_annonce` | Texte que la carte dit à voix haute dès qu'il change (voir « Annonces ») |
+| `text_seconds` | `60` | Le texte écrit (question et réponse) s'efface au bout de ce nombre de secondes. `0` = jamais |
 | `text_with_cards` | `false` | Quand une carte s'affiche, la réponse écrite est masquée (elle reste dite à voix haute). `true` pour garder le texte |
 | `calendars` | tous | Agendas pour les rendez-vous du jour (par défaut tous, sauf Pronote, numéros de semaine et recyclable) |
 | `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |

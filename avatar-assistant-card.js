@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.12.0";
+const CARD_VERSION = "2.13.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -693,6 +693,7 @@ class AvatarAssistantCard extends HTMLElement {
       trash_day: null, // jour de sortie des poubelles (mon, tue, … sun) pour l'écran de repos
       ignore_entities: [], // capteurs d'ouverture à ne jamais montrer (capteur douteux…)
       announce_entity: "input_text.jarvis_annonce", // texte à annoncer (« horodatage|message »)
+      text_seconds: 60, // le texte écrit (question, réponse) s'efface au bout de … secondes (0 = jamais)
       text_with_cards: false, // false : quand une carte s'affiche, la réponse écrite est masquée (JARVIS la dit à voix haute)
       calendars: null, // agendas pour les rendez-vous du jour (sinon tous, sauf Pronote, numéros de semaine, recyclable)
       ...config,
@@ -871,11 +872,25 @@ class AvatarAssistantCard extends HTMLElement {
 
   _setBubble(text) {
     if (!text) this._cardsOnly(false); // nouvelle question : on réaffiche le texte
+    else this._armTextClear();
     // Pas de mise en forme Markdown dans la bulle (l'agent en met parfois : **18/20**, listes…)
     this._bubble.textContent = (text || "")
       .replace(/\*\*|__|`/g, "")
       .replace(/^#+\s*/gm, "")
       .replace(/^\s*[-*]\s+/gm, "• ");
+  }
+
+  // Efface le texte écrit après un moment sans conversation
+  _armTextClear(delay) {
+    clearTimeout(this._textTimer);
+    const sec = this._config?.text_seconds;
+    if (!sec) return;
+    this._textTimer = setTimeout(() => {
+      if (this._state !== "idle" || this._announcing) return this._armTextClear(5);
+      this._setBubble("");
+      this._you.textContent = "";
+      this._setChips(null);
+    }, (delay || sec) * 1000);
   }
 
   // Une carte répond à la question : on cache la réponse écrite (elle est dite à voix haute)
