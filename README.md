@@ -79,6 +79,10 @@ views:
 | `device_seconds` | `15` | Durée d'affichage des appareils pilotés |
 | `sensors_seconds` | `30` | Durée d'affichage des températures, ouvertures et de l'alarme |
 | `school_seconds` | `45` | Durée d'affichage des devoirs, notes et emploi du temps (Pronote) |
+| `idle_screen` | `true` | Plein écran : heure, date, météo et état de la maison à côté de l'orbe quand personne ne parle |
+| `trash_day` | — | Jour de collecte des poubelles (`mon`, `tue`… `sun`) : rappel la veille au soir et le matin même |
+| `ignore_entities` | `[]` | Capteurs d'ouverture à ne jamais montrer (capteur douteux) |
+| `announce_entity` | `input_text.jarvis_annonce` | Texte que la carte dit à voix haute dès qu'il change (voir « Annonces ») |
 | `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
@@ -179,3 +183,25 @@ Ces capteurs sont lus par l'agent sans renvoyer leurs identifiants : la carte le
   `script.devoirs_julyan`, `script.notes_julyan`, `script.emploi_du_temps_julyan`).
 
 En plein écran sur une tablette à l'horizontale, les vignettes se rangent à droite de l'orbe.
+
+## Écran de repos
+
+En plein écran, quand personne ne parle : l'heure en grand, la date, la météo, l'état de l'alarme, les
+portes et fenêtres ouvertes et le rappel des poubelles (`trash_day`). À l'horizontale il se place à gauche
+de l'orbe, à la verticale au-dessus. Il s'estompe pendant une conversation.
+
+## Annonces
+
+JARVIS peut parler sans qu'on lui demande. Une automatisation écrit dans `input_text.jarvis_annonce` :
+
+```yaml
+action: input_text.set_value
+target: { entity_id: input_text.jarvis_annonce }
+data:
+  value: "{{ now().timestamp() | int }}|Petit rappel : le portail est toujours ouvert."
+```
+
+L'horodatage devant le message permet de répéter deux fois la même annonce. La carte attend la fin d'une
+conversation en cours, dit le message avec la voix du pipeline (petit bip avant), l'affiche dans la bulle,
+montre la vignette qui va avec (ouvertures, alarme), puis reprend la veille. Une annonce de plus de 2 minutes
+(tablette éteinte) n'est pas dite.

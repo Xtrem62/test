@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.8.0";
+const CARD_VERSION = "2.9.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -285,6 +285,36 @@ const STYLE = `
   .ri .drop { fill: #5fb4ff; }
   .temp { color: var(--tc2, inherit) !important; }
   .pn-big { font-size: 2em; font-weight: 300; line-height: 1; }
+
+  /* Écran de repos (plein écran) : heure, date, météo, état de la maison */
+  .amb { display: none; }
+  :host([fullscreen]) .amb { display: flex; flex-direction: column; gap: 4px; color: var(--primary-text-color, #e8eaf0);
+    transition: opacity .6s; pointer-events: none; z-index: 1; }
+  .amb:empty { display: none !important; }
+  .wrap:not([data-state="idle"]) .amb { opacity: .25; }
+  .am-t { font-size: 4.2em; font-weight: 200; line-height: 1; letter-spacing: .02em;
+    text-shadow: 0 0 24px color-mix(in srgb, var(--c) 45%, transparent); }
+  .am-d { font-size: 1.05em; color: var(--secondary-text-color); margin-bottom: 10px; }
+  .am-w { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .am-w .wi { width: 46px; height: 46px; }
+  .am-w b { font-size: 1.9em; font-weight: 300; }
+  .am-w span { color: var(--secondary-text-color); }
+  .am-s { display: flex; flex-direction: column; gap: 6px; }
+  .am-i { display: flex; align-items: center; gap: 8px; font-size: .92em; color: var(--secondary-text-color); }
+  .am-i svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .am-i.ok { color: #3ddc84; }
+  .am-i.warn { color: #ffb547; }
+  .am-i.bad { color: #ff4d6a; animation: am-bad 1s ease-in-out infinite; }
+  @keyframes am-bad { 50% { opacity: .4; } }
+  @media (orientation: landscape) {
+    :host([fullscreen]) .amb { position: absolute; left: 4vw; top: 50%; transform: translateY(-50%); width: min(320px, 28vw); }
+  }
+  @media (orientation: portrait) {
+    :host([fullscreen]) .amb { align-items: center; text-align: center; font-size: .8em; }
+    :host([fullscreen]) .amb .am-s { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+    :host([fullscreen]) .amb .am-w { margin-bottom: 6px; }
+    :host([fullscreen]) .wrap:has(.widgets > *) .amb { display: none; }
+  }
 
   /* École (Pronote) : devoirs, notes, emploi du temps */
   .pn .si { width: 34px; height: 34px; flex: none; fill: none; stroke: var(--c); stroke-width: 2.4;
@@ -580,6 +610,9 @@ const frNum = (v) => parseFloat(String(v ?? "").replace(",", "."));
 const gradeColor = (r) => (isNaN(r) ? "var(--secondary-text-color)" : r >= 0.75 ? "#3ddc84" : r >= 0.5 ? "#ffb547" : "#ff6b7a");
 const ICON_BOOK = `<svg class="si" viewBox="0 0 32 32"><path d="M16 8c-3-2-7-2-11-1v18c4-1 8-1 11 1 3-2 7-2 11-1V7c-4-1-8-1-11 1z"/><path d="M16 8v18"/><path class="pg" d="M16 9c2.5-1.5 5.5-1.6 8.5-1v15.5"/></svg>`;
 const ICON_GRADE = `<svg class="si" viewBox="0 0 32 32"><path d="M3 12l13-6 13 6-13 6z"/><path d="M9 15v6c4 3 10 3 14 0v-6"/><path d="M29 12v7"/></svg>`;
+const ICON_SHIELD_S = `<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg>`;
+const ICON_DOOR_S = `<svg viewBox="0 0 24 24"><path d="M6 21V4h12v17M4 21h16"/><circle cx="14.5" cy="12.5" r=".9"/></svg>`;
+const ICON_TRASH_S = `<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14M10.5 11v6M13.5 11v6"/></svg>`;
 const ICON_CLOCK = `<svg class="si" viewBox="0 0 32 32"><circle cx="16" cy="17" r="11"/><path d="M16 17V11"/><path class="hand" d="M16 17l5 3"/><path d="M12 3h8"/></svg>`;
 const norm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const ICON_OPEN = (door) => door
@@ -653,6 +686,10 @@ class AvatarAssistantCard extends HTMLElement {
       sensors_seconds: 30, // durée d'affichage des températures, ouvertures et de l'alarme
       school_seconds: 45, // durée d'affichage des devoirs, notes et emploi du temps (Pronote)
       alarm_entity: null, // alarme à montrer (sinon celle d'Alarmo, ou la première trouvée)
+      idle_screen: true, // plein écran : heure, météo et état de la maison quand personne ne parle
+      trash_day: null, // jour de sortie des poubelles (mon, tue, … sun) pour l'écran de repos
+      ignore_entities: [], // capteurs d'ouverture à ne jamais montrer (capteur douteux…)
+      announce_entity: "input_text.jarvis_annonce", // texte à annoncer (« horodatage|message »)
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -670,6 +707,8 @@ class AvatarAssistantCard extends HTMLElement {
     this._hass = hass;
     this._watchConnection();
     if (this._widgets) this._refreshWidgets();
+    if (this._amb) this._renderAmbient();
+    this._checkAnnounce();
     if (first && this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
     if (first) this._keepAwake();
   }
@@ -719,6 +758,8 @@ class AvatarAssistantCard extends HTMLElement {
 
   connectedCallback() {
     if (!this._raf) this._raf = requestAnimationFrame((t) => this._tick(t));
+    clearInterval(this._clock);
+    this._clock = setInterval(() => this._renderAmbient(), 15000);
     if (!this._onVisibility) {
       this._onVisibility = () => {
         if (document.hidden) return this._pauseWake();
@@ -734,6 +775,7 @@ class AvatarAssistantCard extends HTMLElement {
 
   disconnectedCallback() {
     cancelAnimationFrame(this._raf);
+    clearInterval(this._clock);
     this._raf = null;
     if (this._onVisibility) document.removeEventListener("visibilitychange", this._onVisibility);
     this._onVisibility = null;
@@ -752,6 +794,7 @@ class AvatarAssistantCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-state="idle">
           <div class="title"><span class="tl"></span><span class="tt"></span><span class="tl r"></span></div>
+          <div class="amb" aria-hidden="true"></div>
           <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
           <div class="you"></div>
           <div class="bubble" aria-live="polite"></div>
@@ -771,6 +814,7 @@ class AvatarAssistantCard extends HTMLElement {
     this._you = $(".you");
     this._chips = $(".chips");
     this._widgets = $(".widgets");
+    this._amb = $(".amb");
     this._hint = $(".hint");
     this._form = $("form");
     this._input = $("input");
@@ -821,7 +865,11 @@ class AvatarAssistantCard extends HTMLElement {
   }
 
   _setBubble(text) {
-    this._bubble.textContent = text || "";
+    // Pas de mise en forme Markdown dans la bulle (l'agent en met parfois : **18/20**, listes…)
+    this._bubble.textContent = (text || "")
+      .replace(/\*\*|__|`/g, "")
+      .replace(/^#+\s*/gm, "")
+      .replace(/^\s*[-*]\s+/gm, "• ");
   }
 
   // Affiche ce que HA a fait. Renvoie les noms des appareils hors ligne :
@@ -856,6 +904,7 @@ class AvatarAssistantCard extends HTMLElement {
       if (/devoirs|homework/i.test(tn)) run.hw = true;
       if (/notes|grades|moyenne/i.test(tn)) run.grades = true;
       if (/emploi_du_temps|timetable/i.test(tn)) run.edt = call.tool_args?.jour || run.edt || true;
+      if (/briefing/i.test(tn)) run.weather = true;
       const dom = call.tool_args?.domain;
       if (/weather/i.test(call.tool_name || "") || dom === "weather" || (Array.isArray(dom) && dom.includes("weather")))
         run.weather = true;
@@ -1111,18 +1160,132 @@ class AvatarAssistantCard extends HTMLElement {
     }, () => [...list.flatMap((r) => [r.t, r.h]), avgId].filter(Boolean));
   }
 
-  _showOpenings(text) {
+  // Capteurs d'ouverture, un par appareil (Zigbee en crée souvent deux)
+  _openingIds() {
     const h = this._hass;
     const byDevice = new Map();
     for (const [id, st] of Object.entries(h.states)) {
       const dc = st.attributes?.device_class;
       if (!id.startsWith("binary_sensor.") || !["door", "window", "opening", "garage_door"].includes(dc) || !this._visible(id)) continue;
-      // Zigbee crée souvent deux entités par capteur (« … Ouverture ») : on n'en garde qu'une.
+      if ((this._config.ignore_entities || []).includes(id)) continue;
       const dev = h.entities?.[id]?.device_id || id;
       const prev = byDevice.get(dev);
       if (!prev || /_ouverture$/.test(prev) || id.length < prev.length) byDevice.set(dev, id);
     }
-    let ids = [...byDevice.values()];
+    return [...byDevice.values()];
+  }
+
+  // ---------- Écran de repos (plein écran) ----------
+  // Heure, date, météo et état de la maison, à côté de l'orbe quand personne ne parle.
+  _renderAmbient() {
+    const el = this._amb;
+    const h = this._hass;
+    if (!el || !h || !this._config.idle_screen || !this._config.fullscreen) {
+      if (el) el.innerHTML = "";
+      return;
+    }
+    const now = new Date();
+    const time = now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    const date = now.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, (c) => c.toUpperCase());
+    const wids = Object.keys(h.states).filter((id) => id.startsWith("weather."));
+    const wid = this._config.weather_entity || wids.find((id) => id !== "weather.home") || wids[0];
+    const w = wid && h.states[wid];
+    const items = [];
+    const alarm = this._alarmEntity();
+    const a = alarm && h.states[alarm]?.state;
+    if (a && a !== "unavailable") {
+      const lab = { disarmed: "Alarme désarmée", triggered: "Alarme déclenchée !", arming: "Alarme en cours d'armement", pending: "Alarme : entrée détectée" }[a] ||
+        (a.startsWith("armed") ? "Alarme armée" : `Alarme : ${a}`);
+      items.push([a === "triggered" ? "bad" : a.startsWith("armed") ? "ok" : a === "disarmed" ? "" : "warn", ICON_SHIELD_S, lab]);
+    }
+    const open = this._openingIds().filter((id) => h.states[id]?.state === "on");
+    items.push(open.length
+      ? ["warn", ICON_DOOR_S, `${open.length > 2 ? `${open.length} ouvertures` : open.map((id) => (h.states[id].attributes.friendly_name || id).replace(/\s*\?$/, "").replace(/^capteur\s+/i, "").trim().replace(/^./, (c) => c.toUpperCase())).join(", ")} : ouvert${open.length > 1 ? "s" : ""}`]
+      : ["ok", ICON_DOOR_S, "Tout est fermé"]);
+    const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    const td = days.indexOf(String(this._config.trash_day || "").toLowerCase().slice(0, 3));
+    if (td >= 0) {
+      const eve = (td + 6) % 7; // la veille au soir
+      if (now.getDay() === eve && now.getHours() >= 12) items.push(["warn", ICON_TRASH_S, "Poubelles à sortir ce soir"]);
+      else if (now.getDay() === td && now.getHours() < 11) items.push(["", ICON_TRASH_S, "Collecte des poubelles ce matin"]);
+    }
+    const t = w ? parseFloat(w.attributes.temperature) : NaN;
+    const html = `<div class="am-t">${time}</div><div class="am-d">${date}</div>
+      ${w ? `<div class="am-w">${weatherIcon(w.state)}<b>${isNaN(t) ? "" : Math.round(t) + "°"}</b><span>${WX_LABELS[w.state] || ""}</span></div>` : ""}
+      <div class="am-s">${items.map(([c, ic, txt]) => `<div class="am-i ${c}">${ic}<span>${esc(txt)}</span></div>`).join("")}</div>`;
+    if (html !== this._ambHtml) {
+      this._ambHtml = html;
+      el.innerHTML = html;
+    }
+  }
+
+  // ---------- Annonces ----------
+  // Une automatisation écrit « horodatage|message » dans un input_text : la carte le dit à voix haute.
+  _checkAnnounce() {
+    const id = this._config?.announce_entity;
+    const st = id && this._hass?.states?.[id];
+    if (!st) return;
+    if (this._annSeen === undefined) {
+      this._annSeen = st.state; // valeur déjà là au chargement : on ne la répète pas
+      return;
+    }
+    if (st.state === this._annSeen) return;
+    this._annSeen = st.state;
+    const m = String(st.state).match(/^(\d{9,})\|(.+)$/s);
+    const text = (m ? m[2] : st.state).trim();
+    if (!text || text === "unknown" || text === "unavailable") return;
+    if (m && Date.now() / 1000 - +m[1] > 120) return; // trop vieille
+    (this._annQueue = this._annQueue || []).push(text);
+    this._pumpAnnounce();
+  }
+
+  async _pumpAnnounce() {
+    clearTimeout(this._annTimer);
+    if (!this._annQueue?.length || this._announcing) return;
+    const busy = ["listening", "thinking", "speaking"].includes(this._state) || (this._run && !this._waitingWake()) || this._starting != null;
+    if (busy || document.hidden) {
+      this._annTimer = setTimeout(() => this._pumpAnnounce(), 2000);
+      return;
+    }
+    const text = this._annQueue.shift();
+    this._announcing = true;
+    try {
+      this._stopAll(); // coupe la veille pendant l'annonce
+      clearTimeout(this._wakeTimer);
+      this._you.textContent = "";
+      this._setChips(null);
+      this._setBubble(text);
+      if (!/sonne/i.test(text)) this._showSensors({ text });
+      this._wakeChecked = this._wakeChecked && !!this._pipe;
+      await this._wakeInfo();
+      const pipe = this._pipe || {};
+      let url = null;
+      if (pipe.tts_engine) {
+        const res = await this._hass.callApi("POST", "tts_get_url", {
+          engine_id: pipe.tts_engine,
+          message: text,
+          language: pipe.tts_language || pipe.language || "fr-FR",
+          ...(pipe.tts_voice ? { options: { voice: pipe.tts_voice } } : {}),
+        });
+        url = res?.path || res?.url;
+      }
+      this._ensureAudioCtx();
+      this._chime();
+      this._setState("speaking", "Annonce");
+      const ok = url ? await this._play(url) : false;
+      if (this._state === "speaking") this._setState("idle", ok || !url ? undefined : "🔇 Le son est bloqué par l'appareil");
+    } catch (e) {
+      if (this._state === "speaking") this._setState("idle");
+    } finally {
+      this._announcing = false;
+      this._scheduleWake(600);
+      if (this._annQueue.length) this._annTimer = setTimeout(() => this._pumpAnnounce(), 1500);
+    }
+  }
+
+  _showOpenings(text) {
+    const h = this._hass;
+    let ids = this._openingIds();
     const want = this._areasIn(text);
     const words = new Set(norm(text).split(" ").map((w) => w.replace(/s$/, "")));
     const generic = new Set(["fenetre", "porte", "capteur", "ouverture", "baie", "vitree"]);
@@ -1700,6 +1863,7 @@ class AvatarAssistantCard extends HTMLElement {
         type: "assist_pipeline/pipeline/get",
         ...(this._config.pipeline_id ? { pipeline_id: this._config.pipeline_id } : {}),
       });
+      this._pipe = pipe;
       this._wakeMissing = !pipe.wake_word_entity;
       if (pipe.wake_word_entity && pipe.wake_word_id) {
         const info = await this._hass.callWS({ type: "wake_word/info", entity_id: pipe.wake_word_entity });
