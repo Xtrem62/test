@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.15.0";
+const CARD_VERSION = "2.16.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -107,6 +107,28 @@ const STYLE = `
   .wrap[data-state="thinking"]  { --c: var(--avatar-think-color, #a45cff); }
   .wrap[data-state="speaking"]  { --c: var(--avatar-speak-color, #ff8a3d); }
   .wrap[data-state="error"]     { --c: var(--avatar-error-color, #ff4d6a); }
+  /* Alarme déclenchée : tout passe au rouge, halo qui palpite, ondes autour de l'orbe */
+  .wrap[data-alarm][data-alarm] { --c: #ff1f3d; }
+  .wrap[data-alarm]::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    box-shadow: inset 0 0 140px 30px rgba(255, 25, 50, .55); animation: alarm-vig 1s ease-in-out infinite; }
+  @keyframes alarm-vig { 50% { box-shadow: inset 0 0 60px 6px rgba(255, 25, 50, .15); } }
+  .wrap[data-alarm] .stage::before, .wrap[data-alarm] .stage::after { content: ""; position: absolute; inset: 6%;
+    border-radius: 50%; border: 3px solid #ff1f3d; box-shadow: 0 0 18px #ff1f3d; pointer-events: none;
+    animation: alarm-ring 1.6s cubic-bezier(.2,.6,.4,1) infinite; }
+  .wrap[data-alarm] .stage::after { animation-delay: .8s; }
+  @keyframes alarm-ring { from { transform: scale(.85); opacity: .95; } to { transform: scale(1.75); opacity: 0; } }
+  .wrap[data-alarm] .title .tt { animation: alarm-shake .5s linear infinite; }
+  @keyframes alarm-shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+  .alert { display: none; }
+  .wrap[data-alarm] .alert { display: flex; flex-direction: column; align-items: center; gap: 2px; position: relative; z-index: 2;
+    padding: 10px 22px; border-radius: 14px; cursor: pointer; text-align: center; color: #fff;
+    background: rgba(255, 25, 50, .22); border: 1.5px solid #ff1f3d; box-shadow: 0 0 28px rgba(255, 25, 50, .6);
+    -webkit-tap-highlight-color: transparent; }
+  .alert b { font-size: 1.35em; letter-spacing: .12em; font-weight: 600; animation: alarm-blink 1s steps(1) infinite; }
+  .alert small { font-size: .8em; opacity: .85; }
+  @keyframes alarm-blink { 50% { opacity: .35; } }
+  :host([fullscreen]) .wrap[data-alarm] .alert { font-size: 1.3em; }
+  @media (prefers-reduced-motion: reduce) { .wrap[data-alarm] *, .wrap[data-alarm]::after { animation-duration: 3s !important; } }
   /* Titre : lettres espacées, reflet lumineux qui passe, deux traits qui prennent la couleur de l'orbe */
   .title { position: relative; z-index: 1; display: flex; align-items: center; gap: .9em; font-size: 1.05em; line-height: 1.4; }
   .title .tt {
@@ -702,6 +724,8 @@ class AvatarAssistantCard extends HTMLElement {
       trash_day: null, // jour de sortie des poubelles (mon, tue, … sun) pour l'écran de repos
       ignore_entities: [], // capteurs d'ouverture à ne jamais montrer (capteur douteux…)
       announce_entity: "input_text.jarvis_annonce", // texte à annoncer (« horodatage|message »)
+      alarm_alert: true, // alarme déclenchée : orbe rouge, message et animation de danger
+      alarm_siren: true, // … et une sirène jouée par l'appareil (touchez le message pour la couper)
       text_seconds: 60, // le texte écrit (question, réponse) s'efface au bout de … secondes (0 = jamais)
       text_with_cards: false, // false : quand une carte s'affiche, la réponse écrite est masquée (JARVIS la dit à voix haute)
       calendars: null, // agendas pour les rendez-vous du jour (sinon tous, sauf Pronote, numéros de semaine, recyclable)
@@ -724,6 +748,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (this._widgets) this._refreshWidgets();
     if (this._amb) this._renderAmbient();
     this._checkAnnounce();
+    this._checkAlarm();
     if (first && this._config?.wake_word) setTimeout(() => this._resumeWake(), 0);
     if (first) this._keepAwake();
   }
@@ -789,6 +814,8 @@ class AvatarAssistantCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._siren(false);
+    this._alarmOn = false;
     cancelAnimationFrame(this._raf);
     clearInterval(this._clock);
     this._raf = null;
@@ -809,6 +836,7 @@ class AvatarAssistantCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-state="idle">
           <div class="title"><span class="tl"></span><span class="tt"></span><span class="tl r"></span></div>
+          <div class="alert" role="alert"><b>⚠ ALARME DÉCLENCHÉE</b><small>Touchez pour couper la sirène</small></div>
           <div class="amb" aria-hidden="true"></div>
           <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
           <div class="you"></div>
@@ -830,6 +858,12 @@ class AvatarAssistantCard extends HTMLElement {
     this._chips = $(".chips");
     this._widgets = $(".widgets");
     this._amb = $(".amb");
+    this._alert = $(".alert");
+    this._alert.addEventListener("click", () => {
+      this._sirenMuted = true;
+      this._siren(false);
+      this._alert.querySelector("small").textContent = "Sirène coupée sur cet appareil";
+    });
     this._hint = $(".hint");
     this._form = $("form");
     this._input = $("input");
@@ -860,6 +894,8 @@ class AvatarAssistantCard extends HTMLElement {
   // ---------- États ----------
   _setState(state, label) {
     this._state = state;
+    // La sirène se fait discrète pendant que JARVIS parle
+    if (this._sirenNodes) this._sirenNodes.g.gain.setTargetAtTime(state === "speaking" ? 0.04 : 0.2, this._audioCtx.currentTime, 0.15);
     this._wrap.dataset.state = state;
     this._orbDirty = true;
     this._micBtn.innerHTML = state === "listening" ? ICON_STOP : ICON_MIC;
@@ -1135,6 +1171,57 @@ class AvatarAssistantCard extends HTMLElement {
     if (this._config.alarm_entity && h.states[this._config.alarm_entity]) return this._config.alarm_entity;
     const ids = Object.keys(h.states).filter((id) => id.startsWith("alarm_control_panel."));
     return ids.find((id) => h.entities?.[id]?.platform === "alarmo") || ids[0];
+  }
+
+  // ---------- Alarme déclenchée ----------
+  _checkAlarm() {
+    if (!this._wrap || !this._hass || this._config.alarm_alert === false) return;
+    const id = this._alarmEntity();
+    const on = !!id && this._hass.states[id]?.state === "triggered";
+    if (on === !!this._alarmOn) return;
+    this._alarmOn = on;
+    this._wrap.toggleAttribute("data-alarm", on);
+    this._orbDirty = true;
+    if (on) this._alert.querySelector("small").textContent = this._config.alarm_siren ? "Touchez pour couper la sirène" : "";
+    else this._sirenMuted = false;
+    this._siren(on);
+  }
+
+  // Sirène « deux tons montants » synthétisée (rien à télécharger)
+  _siren(on) {
+    const n = this._sirenNodes;
+    if (on && !n && !this._sirenMuted && this._config.alarm_siren) {
+      try {
+        const ctx = this._ensureAudioCtx();
+        const t = ctx.currentTime;
+        const o = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const depth = ctx.createGain();
+        const f = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        o.type = "sawtooth";
+        o.frequency.value = 900;
+        lfo.type = "triangle";
+        lfo.frequency.value = 0.5; // monte et descend toutes les 2 s
+        depth.gain.value = 420;
+        f.type = "lowpass";
+        f.frequency.value = 2600;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(this._state === "speaking" ? 0.04 : 0.2, t + 0.4);
+        lfo.connect(depth).connect(o.frequency);
+        o.connect(f).connect(g).connect(ctx.destination);
+        o.start();
+        lfo.start();
+        this._sirenNodes = { o, lfo, g };
+      } catch (e) { /* audio indisponible : l'alerte visuelle reste */ }
+    } else if (!on && n) {
+      this._sirenNodes = null;
+      const t = this._audioCtx.currentTime;
+      n.g.gain.cancelScheduledValues(t);
+      n.g.gain.setTargetAtTime(0, t, 0.08);
+      n.o.stop(t + 0.5);
+      n.lfo.stop(t + 0.5);
+    }
   }
 
   _areaOf(id) {
@@ -1725,7 +1812,8 @@ class AvatarAssistantCard extends HTMLElement {
     this._micLevel = (this._micLevel || 0) * 0.9;
     o.mic += (Math.min(1, this._micLevel) - o.mic) * 0.3;
 
-    const st = ORB_STATES[this._state] || ORB_STATES.idle;
+    const st = this._alarmOn ? { accent: 14, energy: 1 } : ORB_STATES[this._state] || ORB_STATES.idle;
+    if (this._alarmOn) o.voice = Math.max(o.voice, 0.25 + 0.75 * Math.abs(Math.sin(t / 250)) ** 3); // battement
     const k = 0.06;
     o.energy += (st.energy - o.energy) * k;
     o.acc += (st.accent - o.acc) * k;

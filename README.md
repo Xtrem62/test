@@ -83,6 +83,8 @@ views:
 | `trash_day` | — | Jour de collecte des poubelles (`mon`, `tue`… `sun`) : rappel la veille au soir et le matin même |
 | `ignore_entities` | `[]` | Capteurs d'ouverture à ne jamais montrer (capteur douteux) |
 | `announce_entity` | `input_text.jarvis_annonce` | Texte que la carte dit à voix haute dès qu'il change (voir « Annonces ») |
+| `alarm_alert` | `true` | Alarme déclenchée : orbe rouge qui palpite, ondes, message « ALARME DÉCLENCHÉE » |
+| `alarm_siren` | `true` | … avec une sirène jouée par l'appareil ; toucher le message la coupe sur cet appareil |
 | `text_seconds` | `60` | Le texte écrit (question et réponse) s'efface au bout de ce nombre de secondes. `0` = jamais |
 | `text_with_cards` | `false` | Quand une carte s'affiche, la réponse écrite est masquée (elle reste dite à voix haute). `true` pour garder le texte |
 | `calendars` | tous | Agendas pour les rendez-vous du jour (par défaut tous, sauf Pronote, numéros de semaine et recyclable) |
@@ -215,3 +217,8 @@ L'horodatage devant le message permet de répéter deux fois la même annonce. L
 conversation en cours, dit le message avec la voix du pipeline (petit bip avant), l'affiche dans la bulle,
 montre la vignette qui va avec (ouvertures, alarme), puis reprend la veille. Une annonce de plus de 2 minutes
 (tablette éteinte) n'est pas dite.
+
+## Déploiement en ressource inline
+
+Home Assistant limite une ressource inline à 128 000 octets. On y déploie la version produite par
+`python3 tools/build.py > build.js` : la même carte, sans les lignes de commentaires.
