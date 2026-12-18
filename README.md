@@ -83,6 +83,7 @@ views:
 | `trash_day` | — | Jour de collecte des poubelles (`mon`, `tue`… `sun`) : rappel la veille au soir et le matin même |
 | `ignore_entities` | `[]` | Capteurs d'ouverture à ne jamais montrer (capteur douteux) |
 | `announce_entity` | `input_text.jarvis_annonce` | Texte que la carte dit à voix haute dès qu'il change (voir « Annonces ») |
+| `calendars` | tous | Agendas pour les rendez-vous du jour (par défaut tous, sauf Pronote, numéros de semaine et recyclable) |
 | `alarm_entity` | auto | Alarme à montrer (sinon celle d'Alarmo) |
 | `size` | `260px` (`52vh` en plein écran) | Taille de l'orbe (toute longueur CSS) |
 
@@ -189,6 +190,10 @@ En plein écran sur une tablette à l'horizontale, les vignettes se rangent à d
 En plein écran, quand personne ne parle : l'heure en grand, la date, la météo, l'état de l'alarme, les
 portes et fenêtres ouvertes et le rappel des poubelles (`trash_day`). À l'horizontale il se place à gauche
 de l'orbe, à la verticale au-dessus. Il s'estompe pendant une conversation.
+
+Il affiche aussi les rendez-vous du jour encore à venir (« Rendez-vous à 18 h : … », « En cours : … »)
+et les événements sur la journée entière (« Aujourd'hui : … »), lus dans les agendas de Home Assistant
+toutes les 10 minutes. Les événements « poubelles » et « recyclable » sont ignorés (déjà rappelés).
 
 ## Annonces
 

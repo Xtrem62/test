@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.9.0";
+const CARD_VERSION = "2.10.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -304,6 +304,7 @@ const STYLE = `
   .am-i svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .am-i.ok { color: #3ddc84; }
   .am-i.warn { color: #ffb547; }
+  .am-i.cal { color: #7fc8ff; }
   .am-i.bad { color: #ff4d6a; animation: am-bad 1s ease-in-out infinite; }
   @keyframes am-bad { 50% { opacity: .4; } }
   @media (orientation: landscape) {
@@ -612,6 +613,7 @@ const ICON_BOOK = `<svg class="si" viewBox="0 0 32 32"><path d="M16 8c-3-2-7-2-1
 const ICON_GRADE = `<svg class="si" viewBox="0 0 32 32"><path d="M3 12l13-6 13 6-13 6z"/><path d="M9 15v6c4 3 10 3 14 0v-6"/><path d="M29 12v7"/></svg>`;
 const ICON_SHIELD_S = `<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg>`;
 const ICON_DOOR_S = `<svg viewBox="0 0 24 24"><path d="M6 21V4h12v17M4 21h16"/><circle cx="14.5" cy="12.5" r=".9"/></svg>`;
+const ICON_CAL_S = `<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>`;
 const ICON_TRASH_S = `<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14M10.5 11v6M13.5 11v6"/></svg>`;
 const ICON_CLOCK = `<svg class="si" viewBox="0 0 32 32"><circle cx="16" cy="17" r="11"/><path d="M16 17V11"/><path class="hand" d="M16 17l5 3"/><path d="M12 3h8"/></svg>`;
 const norm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -690,6 +692,7 @@ class AvatarAssistantCard extends HTMLElement {
       trash_day: null, // jour de sortie des poubelles (mon, tue, … sun) pour l'écran de repos
       ignore_entities: [], // capteurs d'ouverture à ne jamais montrer (capteur douteux…)
       announce_entity: "input_text.jarvis_annonce", // texte à annoncer (« horodatage|message »)
+      calendars: null, // agendas pour les rendez-vous du jour (sinon tous, sauf Pronote, numéros de semaine, recyclable)
       ...config,
     };
     if (!this.shadowRoot.querySelector(".wrap")) this._build();
@@ -1209,6 +1212,17 @@ class AvatarAssistantCard extends HTMLElement {
       if (now.getDay() === eve && now.getHours() >= 12) items.push(["warn", ICON_TRASH_S, "Poubelles à sortir ce soir"]);
       else if (now.getDay() === td && now.getHours() < 11) items.push(["", ICON_TRASH_S, "Collecte des poubelles ce matin"]);
     }
+    this._loadAgenda(now);
+    const hm = (d) => `${d.getHours()} h${d.getMinutes() ? " " + String(d.getMinutes()).padStart(2, "0") : ""}`;
+    const evs = (this._agenda || []).filter((e) => e.end > now);
+    const timed = evs.filter((e) => !e.allDay).sort((x, y) => x.start - y.start);
+    const allDay = evs.filter((e) => e.allDay);
+    for (const e of timed.slice(0, 2)) {
+      items.push(["cal", ICON_CAL_S, e.start <= now ? `En cours : ${e.title}` : `Rendez-vous à ${hm(e.start)} : ${e.title}`]);
+    }
+    if (timed.length > 2) items.push(["cal", ICON_CAL_S, `et ${timed.length - 2} autre${timed.length > 3 ? "s" : ""} rendez-vous aujourd'hui`]);
+    if (allDay.length) items.push(["cal", ICON_CAL_S, `Aujourd'hui : ${allDay.slice(0, 2).map((e) => e.title).join(", ")}`]);
+    if (this._agenda && !evs.length) items.push(["", ICON_CAL_S, this._agenda.length ? "Plus de rendez-vous aujourd'hui" : "Pas de rendez-vous aujourd'hui"]);
     const t = w ? parseFloat(w.attributes.temperature) : NaN;
     const html = `<div class="am-t">${time}</div><div class="am-d">${date}</div>
       ${w ? `<div class="am-w">${weatherIcon(w.state)}<b>${isNaN(t) ? "" : Math.round(t) + "°"}</b><span>${WX_LABELS[w.state] || ""}</span></div>` : ""}
@@ -1217,6 +1231,47 @@ class AvatarAssistantCard extends HTMLElement {
       this._ambHtml = html;
       el.innerHTML = html;
     }
+  }
+
+  // Rendez-vous du jour (agendas HA), rechargés toutes les 10 minutes
+  _calendarIds() {
+    const c = this._config.calendars;
+    if (Array.isArray(c) && c.length) return c;
+    return Object.keys(this._hass.states).filter((id) => id.startsWith("calendar.") && !/pronote|numero|semaine|recyclable/i.test(id));
+  }
+
+  async _loadAgenda(now) {
+    const day = now.toDateString();
+    if (this._agLoading || (this._agDay === day && now - this._agAt < 600000)) return;
+    this._agLoading = true;
+    try {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const end = new Date(start.getTime() + 86400000);
+      const q = `start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+      const lists = await Promise.all(this._calendarIds().map((id) => this._hass.callApi("GET", `calendars/${id}?${q}`).catch(() => [])));
+      const seen = new Set();
+      const evs = [];
+      for (const e of lists.flat()) {
+        const title = String(e.summary || "").trim();
+        if (!title || /poubelle|recyclable/i.test(title)) continue;
+        const allDay = !e.start?.dateTime;
+        const s = allDay ? new Date(`${e.start?.date}T00:00:00`) : new Date(e.start.dateTime);
+        const en = allDay ? new Date(`${e.end?.date}T00:00:00`) : new Date(e.end?.dateTime || e.start.dateTime);
+        const key = `${title}|${s.getTime()}`;
+        if (isNaN(s) || seen.has(key)) continue;
+        seen.add(key);
+        evs.push({ title, allDay, start: s, end: isNaN(en) ? s : en });
+      }
+      this._agenda = evs;
+      this._agDay = day;
+      this._agAt = now.getTime();
+    } catch (e) {
+      this._agDay = day;
+      this._agAt = now.getTime();
+    } finally {
+      this._agLoading = false;
+    }
+    this._renderAmbient();
   }
 
   // ---------- Annonces ----------
