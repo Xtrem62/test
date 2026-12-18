@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.10.0";
+const CARD_VERSION = "2.11.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -288,6 +288,20 @@ const STYLE = `
 
   /* Écran de repos (plein écran) : heure, date, météo, état de la maison */
   .amb { display: none; }
+  .mid { display: contents; }
+  /* Carte normale : les infos à gauche de l'orbe (sans l'heure), l'orbe un peu plus petite */
+  :host(:not([fullscreen])) .mid:has(.amb:not(:empty)) { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%;
+    min-height: var(--avatar-size, 260px); }
+  :host(:not([fullscreen])) .mid:has(.amb:not(:empty)) .stage { flex: none; width: min(58%, calc(var(--avatar-size, 260px) * .9)); }
+  :host(:not([fullscreen])) .amb { display: flex; flex-direction: column; gap: 3px; flex: 1 1 0; min-width: 0; max-width: 260px;
+    font-size: .78em; color: var(--primary-text-color); transition: opacity .6s; z-index: 1; }
+  :host(:not([fullscreen])) .amb .am-d { font-size: 1em; margin-bottom: 2px; }
+  :host(:not([fullscreen])) .amb .am-w { gap: 6px; margin-bottom: 4px; }
+  :host(:not([fullscreen])) .amb .am-w .wi { width: 32px; height: 32px; }
+  :host(:not([fullscreen])) .amb .am-w b { font-size: 1.6em; }
+  :host(:not([fullscreen])) .amb .am-s { gap: 3px; }
+  :host(:not([fullscreen])) .amb .am-i { font-size: .95em; gap: 6px; align-items: flex-start; }
+  :host(:not([fullscreen])) .amb .am-i svg { width: 15px; height: 15px; margin-top: 1px; }
   :host([fullscreen]) .amb { display: flex; flex-direction: column; gap: 4px; color: var(--primary-text-color, #e8eaf0);
     transition: opacity .6s; pointer-events: none; z-index: 1; }
   .amb:empty { display: none !important; }
@@ -797,8 +811,10 @@ class AvatarAssistantCard extends HTMLElement {
       <ha-card>
         <div class="wrap" data-state="idle">
           <div class="title"><span class="tl"></span><span class="tt"></span><span class="tl r"></span></div>
-          <div class="amb" aria-hidden="true"></div>
-          <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
+          <div class="mid">
+            <div class="amb" aria-hidden="true"></div>
+            <div class="stage" title="Touchez pour parler"><canvas role="img" aria-label="Orbe de l'assistant"></canvas></div>
+          </div>
           <div class="you"></div>
           <div class="bubble" aria-live="polite"></div>
           <div class="chips"></div>
@@ -1183,7 +1199,7 @@ class AvatarAssistantCard extends HTMLElement {
   _renderAmbient() {
     const el = this._amb;
     const h = this._hass;
-    if (!el || !h || !this._config.idle_screen || !this._config.fullscreen) {
+    if (!el || !h || !this._config.idle_screen) {
       if (el) el.innerHTML = "";
       return;
     }
@@ -1224,7 +1240,7 @@ class AvatarAssistantCard extends HTMLElement {
     if (allDay.length) items.push(["cal", ICON_CAL_S, `Aujourd'hui : ${allDay.slice(0, 2).map((e) => e.title).join(", ")}`]);
     if (this._agenda && !evs.length) items.push(["", ICON_CAL_S, this._agenda.length ? "Plus de rendez-vous aujourd'hui" : "Pas de rendez-vous aujourd'hui"]);
     const t = w ? parseFloat(w.attributes.temperature) : NaN;
-    const html = `<div class="am-t">${time}</div><div class="am-d">${date}</div>
+    const html = `${this._config.fullscreen ? `<div class="am-t">${time}</div>` : ""}<div class="am-d">${date}</div>
       ${w ? `<div class="am-w">${weatherIcon(w.state)}<b>${isNaN(t) ? "" : Math.round(t) + "°"}</b><span>${WX_LABELS[w.state] || ""}</span></div>` : ""}
       <div class="am-s">${items.map(([c, ic, txt]) => `<div class="am-i ${c}">${ic}<span>${esc(txt)}</span></div>`).join("")}</div>`;
     if (html !== this._ambHtml) {

@@ -195,6 +195,9 @@ Il affiche aussi les rendez-vous du jour encore à venir (« Rendez-vous à 18 h
 et les événements sur la journée entière (« Aujourd'hui : … »), lus dans les agendas de Home Assistant
 toutes les 10 minutes. Les événements « poubelles » et « recyclable » sont ignorés (déjà rappelés).
 
+Hors plein écran (carte dans un tableau de bord normal), les mêmes infos sauf l'heure se placent à
+gauche de l'orbe, un peu réduite ; la carte garde sa hauteur. `idle_screen: false` les masque.
+
 ## Annonces
 
 JARVIS peut parler sans qu'on lui demande. Une automatisation écrit dans `input_text.jarvis_annonce` :
