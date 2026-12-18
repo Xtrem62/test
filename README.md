@@ -184,6 +184,9 @@ Ces capteurs sont lus par l'agent sans renvoyer leurs identifiants : la carte le
 
   Pour que l'agent sache répondre, exposez-lui des scripts qui renvoient ces données (par exemple
   `script.devoirs_julyan`, `script.notes_julyan`, `script.emploi_du_temps_julyan`).
+  Avec plusieurs élèves, nommez les scripts `devoirs_<prénom>`, `notes_<prénom>` et
+  `emploi_du_temps_<prénom>` (le prénom tel qu'il apparaît dans `sensor.pronote_…_<prénom>_homework`) :
+  la carte montre alors l'élève du script appelé, même si le prénom a été mal entendu.
 
 En plein écran sur une tablette à l'horizontale, les vignettes se rangent à droite de l'orbe.
 

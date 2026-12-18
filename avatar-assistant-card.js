@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.13.0";
+const CARD_VERSION = "2.14.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -932,6 +932,9 @@ class AvatarAssistantCard extends HTMLElement {
       if (/notes|grades|moyenne/i.test(tn)) run.grades = true;
       if (/emploi_du_temps|timetable/i.test(tn)) run.edt = call.tool_args?.jour || run.edt || true;
       if (/briefing/i.test(tn)) run.weather = true;
+      // L'élève d'après le script appelé (script__notes_kaicy…) : plus sûr que le prénom entendu
+      const kid = tn.match(/^script__(?:devoirs|notes|emploi_du_temps)_(.+)$/);
+      if (kid) run.kid = kid[1];
       const dom = call.tool_args?.domain;
       if (/weather/i.test(call.tool_name || "") || dom === "weather" || (Array.isArray(dom) && dom.includes("weather")))
         run.weather = true;
@@ -1405,13 +1408,15 @@ class AvatarAssistantCard extends HTMLElement {
   // ---------- École (intégration Pronote) ----------
   // Élèves trouvés par leurs capteurs « sensor.pronote_<élève>_homework » ; on prend celui
   // dont le prénom est cité, sinon le premier.
-  _pronote(text) {
+  _pronote(text, hint) {
     const h = this._hass;
     const kids = Object.keys(h.states)
       .map((id) => id.match(/^sensor\.(pronote_.+)_homework$/)?.[1])
       .filter(Boolean)
       .map((p) => ({ p: `sensor.${p}`, name: h.states[`sensor.${p}_homework`].attributes.nickname || p.split("_").pop() }));
     if (!kids.length) return null;
+    const byHint = hint && kids.find((k) => k.p.endsWith(`_${hint}`));
+    if (byHint) return byHint;
     const t = norm(text);
     const sounds = (n) => norm(n).replace(/y/g, "i");
     return kids.find((k) => t.replace(/y/g, "i").includes(sounds(k.name))) || kids[0];
@@ -1423,7 +1428,7 @@ class AvatarAssistantCard extends HTMLElement {
     const wantGr = run.grades || GRADE_WORDS.test(text);
     const wantEdt = run.edt || EDT_WORDS.test(text);
     if (!wantHw && !wantGr && !wantEdt) return;
-    const kid = this._pronote(text);
+    const kid = this._pronote(text, run.kid);
     if (!kid) return;
     const subj = SUBJECTS.filter(([re]) => re.test(text)).map(([, n]) => n);
     const secs = this._config.school_seconds;
