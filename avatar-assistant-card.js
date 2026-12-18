@@ -8,7 +8,7 @@
  * La carte se charge de l'orbe, du micro et de la lecture audio.
  */
 
-const CARD_VERSION = "2.10.0";
+const CARD_VERSION = "2.12.0";
 
 const STATE_LABELS = {
   idle: "Je vous écoute quand vous voulez",
@@ -154,6 +154,7 @@ const STYLE = `
     min-height: 1.4em; max-width: 100%; text-align: center; color: var(--primary-text-color);
     font-size: 1.02em; line-height: 1.4; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere;
   }
+  .wrap[data-cards] .bubble { display: none; }
   .you { color: var(--secondary-text-color); font-size: .88em; font-style: italic; min-height: 1.2em; text-align: center; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
   .chip { font-size: .78em; padding: 3px 9px; border-radius: 12px;
@@ -692,6 +693,7 @@ class AvatarAssistantCard extends HTMLElement {
       trash_day: null, // jour de sortie des poubelles (mon, tue, … sun) pour l'écran de repos
       ignore_entities: [], // capteurs d'ouverture à ne jamais montrer (capteur douteux…)
       announce_entity: "input_text.jarvis_annonce", // texte à annoncer (« horodatage|message »)
+      text_with_cards: false, // false : quand une carte s'affiche, la réponse écrite est masquée (JARVIS la dit à voix haute)
       calendars: null, // agendas pour les rendez-vous du jour (sinon tous, sauf Pronote, numéros de semaine, recyclable)
       ...config,
     };
@@ -868,11 +870,18 @@ class AvatarAssistantCard extends HTMLElement {
   }
 
   _setBubble(text) {
+    if (!text) this._cardsOnly(false); // nouvelle question : on réaffiche le texte
     // Pas de mise en forme Markdown dans la bulle (l'agent en met parfois : **18/20**, listes…)
     this._bubble.textContent = (text || "")
       .replace(/\*\*|__|`/g, "")
       .replace(/^#+\s*/gm, "")
       .replace(/^\s*[-*]\s+/gm, "• ");
+  }
+
+  // Une carte répond à la question : on cache la réponse écrite (elle est dite à voix haute)
+  _cardsOnly(on) {
+    if (this._config.text_with_cards) on = false;
+    this._wrap?.toggleAttribute("data-cards", !!on);
   }
 
   // Affiche ce que HA a fait. Renvoie les noms des appareils hors ligne :
@@ -912,6 +921,7 @@ class AvatarAssistantCard extends HTMLElement {
       if (/weather/i.test(call.tool_name || "") || dom === "weather" || (Array.isArray(dom) && dom.includes("weather")))
         run.weather = true;
     }
+    if (this._config.show_widgets && (run.hw || run.grades || run.edt || run.weather)) this._cardsOnly(true);
     if (delta.role !== "tool_result") return;
     const res = delta.tool_result || delta.result?.data || {};
     const ids = (res.data?.success || []).map((t) => t.id).filter(Boolean);
@@ -1518,6 +1528,7 @@ class AvatarAssistantCard extends HTMLElement {
 
   // Compte à rebours avant disparition (la barre fine en bas de la vignette)
   _armWidget(el, seconds) {
+    this._cardsOnly(true);
     clearTimeout(el._timer);
     el.classList.remove("out");
     const bar = el.querySelector(".bar");
@@ -2301,8 +2312,11 @@ class AvatarAssistantCard extends HTMLElement {
         this._spoken = true;
         if (!run.devShown) this._showDevices(run, (resp.data?.success || []).map((t) => t.id));
         this._showSensors(run);
+        // Aucune carte finalement affichée (entité introuvable…) : on garde le texte
+        setTimeout(() => { if (!this._widgets.children.length) this._cardsOnly(false); }, 1500);
         const offline = this._setChips(resp.data);
         if (offline.length) {
+          this._cardsOnly(false); // l'avertissement « hors ligne » doit rester lisible
           this._setBubble(
             `${speech || ""}\n⚠ En réalité, ${offline.join(", ")} ne répond pas (appareil hors ligne) : rien n'a changé.`
           );
@@ -2390,6 +2404,7 @@ class AvatarAssistantCard extends HTMLElement {
   _showError(text) {
     this._stopAll();
     this._setBubble(text);
+    this._cardsOnly(false);
     this._setState("error");
     clearTimeout(this._errTimer);
     this._errTimer = setTimeout(() => {
